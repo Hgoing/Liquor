@@ -245,11 +245,15 @@ func selfTest() -> Never {
       104  102400   5.0 C:\\Program Files\\Steam\\steam.exe --helper
       999  999999  99.0 C:\\OtherBottle\\ignored.exe
     """
-    let u = Procs.parsePs(psSample, pids: [101, 102, 103, 104])
+    let u = Procs.parsePs(psSample, pids: [101, 102, 103, 104], cpuCores: 1)
+    let u10 = Procs.parsePs("  201  512000 150.0 C:\\Games\\A\\Game.exe\n  202  102400 1200.0 C:\\Games\\B\\Heavy.exe\n", pids: [201], cpuCores: 10)
+    let uClamp = Procs.parsePs("  201  512000 1200.0 C:\\Games\\A\\Game.exe\n", pids: [201], cpuCores: 10)
     check(u.processCount == 4 && u.totalRAMMB == 850 && abs(u.totalCPU - 63.0) < 0.01
           && u.running == ["Game.exe", "steam.exe"] && u.apps.first?.name == "Game.exe"
-          && u.apps.first?.ramMB == 500 && u.apps.last?.ramMB == 300,
-          "procs: 병별 RAM·CPU 합산·중복 앱 집계·다른 병 제외")
+          && u.apps.first?.ramMB == 500 && u.apps.last?.ramMB == 300
+          && abs(u10.totalCPU - 15.0) < 0.01 && abs((u10.apps.first?.cpu ?? 0) - 15.0) < 0.01
+          && abs(uClamp.totalCPU - 100.0) < 0.01,
+          "procs: 병별 RAM·CPU 코어 정규화(0~100%)·중복 앱 집계·다른 병 제외")
 
     // FPS cap (DXMT_CONFIG merge + DXVK_FRAME_RATE) & winebus single gamepad registry
     check(mergeDXMTConfig(nil, fpsCap: 60) == "d3d11.preferredMaxFrameRate=60"

@@ -81,7 +81,8 @@ Because Apple's Game Porting Toolkit EULA prohibits binary redistribution, Liquo
 ```text
 Liquor.app (SwiftUI, ARM64)
 ├── Sources/
-│   ├── App.swift            # SwiftUI interface, multi-PC manager, shortcut scanner (.lnk/.url/.exe)
+│   ├── App.swift            # PC state controller, NavigationSplitView shell, toolbar & Menu Bar commands
+│   ├── Views.swift          # Native macOS 14+ views (sidebar, app grid, inspector, gauges, log drawer)
 │   ├── L10n.swift           # Bilingual English / Korean localization (system-aware + live switch)
 │   ├── Core.swift           # Bottle config, env assembly (AVX2/LAA/MSync/DXMT/DXVK), APFS isolation
 │   ├── EngineManager.swift  # GitHub Releases auto-downloader (SHA-256) & Apple GPTK DMG importer

@@ -47,8 +47,10 @@ enum Procs {
     }
 
     /// Parses `ps -Ao pid=,rss=,pcpu=,command=` lines for the given bottle PIDs into RAM/CPU totals and app stats.
-    static func parsePs(_ output: String, pids: Set<Int32>) -> BottleUsage {
+    /// Normalizes per-core Unix `pcpu` into 0...100% of total Mac CPU capacity (`cpuCores`).
+    static func parsePs(_ output: String, pids: Set<Int32>, cpuCores: Int = max(1, ProcessInfo.processInfo.activeProcessorCount)) -> BottleUsage {
         guard !pids.isEmpty else { return .empty }
+        let cores = Double(max(1, cpuCores))
         var totalKB = 0, totalCPU = 0.0, count = 0
         var byApp: [String: (name: String, kb: Int, cpu: Double)] = [:]
         for line in output.components(separatedBy: "\n") {
@@ -77,11 +79,12 @@ enum Procs {
                 byApp[key] = (prev.name, prev.kb + max(0, rssKB), prev.cpu + max(0, cpu))
             }
         }
+        let norm: (Double) -> Double = { min(100.0, max(0.0, $0 / cores)) }
         let apps = byApp.values
-            .map { ProcStat(id: $0.name.lowercased(), name: $0.name, ramMB: ($0.kb + 512) / 1024, cpu: $0.cpu) }
+            .map { ProcStat(id: $0.name.lowercased(), name: $0.name, ramMB: ($0.kb + 512) / 1024, cpu: norm($0.cpu)) }
             .sorted { $0.ramMB != $1.ramMB ? $0.ramMB > $1.ramMB : $0.name < $1.name }
         let names = apps.map(\.name).sorted()
-        return BottleUsage(running: names, totalRAMMB: (totalKB + 512) / 1024, totalCPU: totalCPU, processCount: count, apps: apps)
+        return BottleUsage(running: names, totalRAMMB: (totalKB + 512) / 1024, totalCPU: norm(totalCPU), processCount: count, apps: apps)
     }
 
     static func usage(_ prefix: String = bottle) -> BottleUsage {
