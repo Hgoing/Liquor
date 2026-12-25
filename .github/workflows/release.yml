@@ -21,11 +21,15 @@ jobs:
         run: brew install zig
 
       - name: Import Apple Developer ID certificate (optional)
-        if: ${{ secrets.APPLE_CERT_P12 != '' && secrets.APPLE_SIGN_IDENTITY != '' }}
         env:
           APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
           APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
         run: |
+          if [ -z "$APPLE_CERT_P12" ] || [ -z "$APPLE_SIGN_IDENTITY" ]; then
+            echo "Skipping Developer ID import (secrets not configured)."
+            exit 0
+          fi
           KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
           security create-keychain -p "temp-pass" "$KEYCHAIN"
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
@@ -42,12 +46,16 @@ jobs:
         run: OUT_APP="$RUNNER_TEMP/Liquor.app" ./build.sh
 
       - name: Notarize Liquor.app (optional)
-        if: ${{ secrets.APPLE_SIGN_IDENTITY != '' && secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_APP_PASSWORD != '' }}
         env:
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
+          if [ -z "$APPLE_SIGN_IDENTITY" ] || [ -z "$APPLE_ID" ] || [ -z "$APPLE_TEAM_ID" ] || [ -z "$APPLE_APP_PASSWORD" ]; then
+            echo "Skipping notarization (secrets not configured)."
+            exit 0
+          fi
           ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/Liquor.app" "$RUNNER_TEMP/notarize.zip"
           xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" \
             --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait

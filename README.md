@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Hgoing/Liquor/actions/workflows/ci.yml"><img src="https://github.com/Hgoing/Liquor/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/Hgoing/Liquor/releases"><img src="https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-black?logo=apple" alt="macOS 14+ Apple Silicon" /></a>
   <a href="./engine-patches"><img src="https://img.shields.io/badge/Engine-Wine%2010%20%2B%20DXMT%20%2B%20DXVK-blue" alt="Wine 10 + DXMT + DXVK" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT%20%2F%20LGPL--2.1--or--later-green" alt="License" /></a>

@@ -32,11 +32,13 @@ jobs:
           LIQUOR_LANG: en
           LIQUOR_SUPPORT_DIR: ${{ runner.temp }}/selftest-en
           LIQUOR_BOTTLE_DIR: ${{ runner.temp }}/selftest-en/PCs/Main
-        run: "$RUNNER_TEMP/Liquor.app/Contents/MacOS/Liquor" --selftest
+        run: |
+          "$RUNNER_TEMP/Liquor.app/Contents/MacOS/Liquor" --selftest
 
       - name: Run built-in selftest suite (Korean)
         env:
           LIQUOR_LANG: ko
           LIQUOR_SUPPORT_DIR: ${{ runner.temp }}/selftest-ko
           LIQUOR_BOTTLE_DIR: ${{ runner.temp }}/selftest-ko/PCs/Main
-        run: "$RUNNER_TEMP/Liquor.app/Contents/MacOS/Liquor" --selftest
+        run: |
+          "$RUNNER_TEMP/Liquor.app/Contents/MacOS/Liquor" --selftest
