@@ -753,8 +753,15 @@ func mergeDir(_ src: String, into dst: String, aside: String) throws {
 }
 
 /// Per-program overrides, support/profiles.json:
-/// {"game.exe": {"graphics": "dxvk", "args": "-dx11", "locale": "ja_JP.UTF-8", "hideWine": true, "noIME": true}} (names lowercase).
-struct Profile: Codable { var graphics: String?; var args: String?; var locale: String?; var hideWine: Bool?; var noIME: Bool? }
+/// {"game.exe": {"graphics": "dxvk", "args": "-dx11", "locale": "ja_JP.UTF-8", "hideWine": true, "noIME": true, "screenShare": true}} (names lowercase).
+struct Profile: Codable {
+    var graphics: String? = nil
+    var args: String? = nil
+    var locale: String? = nil
+    var hideWine: Bool? = nil
+    var noIME: Bool? = nil
+    var screenShare: Bool? = nil
+}
 var profilesFile: String { "\(support)/profiles.json" }
 func loadProfiles() -> [String: Profile] {
     guard let d = FileManager.default.contents(atPath: profilesFile),
@@ -765,15 +772,44 @@ func loadProfiles() -> [String: Profile] {
 /// This computer's rule file for the engine (<prefix>/winpc-compat.txt): only what the user chose per program.
 /// Everything else the engine decides itself when a program starts (Engine 2.0: PE imports, CEF, caches).
 func compatRules(profiles: [String: Profile]) -> String {
-    var lines = ["# written by Liquor: <exe><TAB>graphics=<translator> | locale=<LC_ALL> | hide_wine=1 | no_ime=1 | <args appended>"]
+    var lines = ["# written by Liquor: <exe><TAB>graphics=<translator> | locale=<LC_ALL> | hide_wine=1 | no_ime=1 | screen_share=1 | <args appended>"]
     for (name, prof) in profiles.sorted(by: { $0.key < $1.key }) {
         if let g = prof.graphics { lines.append("\(name)\tgraphics=\(g)") }
         if let l = prof.locale, !l.isEmpty { lines.append("\(name)\tlocale=\(l)") }   // also when Steam starts it
         if prof.hideWine == true { lines.append("\(name)\thide_wine=1") }
         if prof.noIME == true { lines.append("\(name)\tno_ime=1") }
+        if prof.screenShare == true { lines.append("\(name)\tscreen_share=1") }
         if let a = prof.args, !a.isEmpty { lines.append("\(name)\t\(a)") }
     }
     return lines.joined(separator: "\n") + "\n"
+}
+
+/// Registry block to enable or disable Wine's Virtual Desktop (ideal for stubborn fullscreen games over Screens/AirPlay).
+func virtualDesktopReg(resolution: String) -> String {
+    let valid = ["1280x720", "1600x900", "1920x1080"]
+    guard valid.contains(resolution) else {
+        return """
+        [HKEY_CURRENT_USER\\Software\\Wine\\Explorer]
+        "Desktop"=-
+        """
+    }
+    return """
+    [HKEY_CURRENT_USER\\Software\\Wine\\Explorer]
+    "Desktop"="Default"
+
+    [HKEY_CURRENT_USER\\Software\\Wine\\Explorer\\Desktops]
+    "Default"="\(resolution)"
+    """
+}
+
+/// Reads the configured Virtual Desktop resolution from `user.reg`, or `"off"` if disabled.
+func readVirtualDesktop(in userReg: String) -> String {
+    guard let name = regValue(userReg, key: "Software\\Wine\\Explorer", name: "Desktop"), !name.isEmpty else {
+        return "off"
+    }
+    guard let res = regValue(userReg, key: "Software\\Wine\\Explorer\\Desktops", name: name),
+          ["1280x720", "1600x900", "1920x1080"].contains(res) else { return "off" }
+    return res
 }
 
 private let rulesQueue = DispatchQueue(label: "liquor.rules")   // one writer at a time

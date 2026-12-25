@@ -90,6 +90,9 @@ final class PC: ObservableObject {
     @Published var largeAddress = true
     @Published var hideWine = false
     @Published var noIME = false
+    @Published var screenShare = false
+    @Published var virtualDesktop = "off"
+    @Published var externalDisplayName: String? = nil
     @Published var defaultLocale = "default"
     @Published var cmdIsCtrl = true
     @Published var optIsAlt = true
@@ -100,7 +103,7 @@ final class PC: ObservableObject {
         didSet { UserDefaults.standard.set(idleSleepMinutes, forKey: "idleSleepMinutes") }
     }
 
-    static let managedKeys: Set<String> = ["WINPC_GRAPHICS", "CX_GRAPHICS_BACKEND", "WINEMSYNC", "MTL_HUD_ENABLED", "D3DM_SUPPORT_DXR", "DXVK_ASYNC", "WINPC_METALFX", "WINPC_FPS_CAP", "ROSETTA_ADVERTISE_AVX", "WINE_LARGE_ADDRESS_AWARE", "WINPC_HIDE_WINE", "WINPC_NO_IME", "LC_ALL", "LANG"]
+    static let managedKeys: Set<String> = ["WINPC_GRAPHICS", "CX_GRAPHICS_BACKEND", "WINEMSYNC", "MTL_HUD_ENABLED", "D3DM_SUPPORT_DXR", "DXVK_ASYNC", "WINPC_METALFX", "WINPC_FPS_CAP", "ROSETTA_ADVERTISE_AVX", "WINE_LARGE_ADDRESS_AWARE", "WINPC_HIDE_WINE", "WINPC_NO_IME", "WINPC_SCREEN_SHARE", "LC_ALL", "LANG"]
     var snaps: Snapshots { Snapshots() }
 
     private var lastActiveAt = Date()
@@ -121,7 +124,7 @@ final class PC: ObservableObject {
             }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            Task { @MainActor in if self.busy == nil { self.scanApps(); self.refreshRunning() } }
+            Task { @MainActor in if self.busy == nil { self.refreshDisplayInfo(); self.scanApps(); self.refreshRunning() } }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
             let pfx = bottle
@@ -204,6 +207,7 @@ final class PC: ObservableObject {
         largeAddress = env["WINE_LARGE_ADDRESS_AWARE"] != "0"
         hideWine = env["WINPC_HIDE_WINE"] == "1"
         noIME = env["WINPC_NO_IME"] == "1"
+        screenShare = env["WINPC_SCREEN_SHARE"] == "1"
         let loc = env["LC_ALL"] ?? "default"
         defaultLocale = ["default", "ja_JP.UTF-8", "ko_KR.UTF-8", "en_US.UTF-8"].contains(loc) ? loc : "default"
         customEnv = env.filter { !Self.managedKeys.contains($0.key) }.sorted { $0.key < $1.key }
@@ -214,7 +218,9 @@ final class PC: ObservableObject {
         retina = regValue(reg, key: mac, name: "RetinaMode") == "y"
         cmdIsCtrl = regValue(reg, key: mac, name: "LeftCommandIsCtrl") != "n"
         optIsAlt = regValue(reg, key: mac, name: "LeftOptionIsAlt") != "n"
+        virtualDesktop = readVirtualDesktop(in: reg)
         singleGamepad = hidrawDisabled(in: sysReg)
+        refreshDisplayInfo()
         profiles = loadProfiles()
         installed = detectInstalledVerbs(prefix: bottle)
         snapshots = snaps.list()
@@ -222,6 +228,20 @@ final class PC: ObservableObject {
         scanApps()
         refreshRunning()
         refreshStorage()
+    }
+
+    func refreshDisplayInfo() {
+        var found: String? = nil
+        for s in NSScreen.screens {
+            if let num = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+                let id = CGDirectDisplayID(num.uint32Value)
+                if CGDisplayIsBuiltin(id) == 0 {
+                    found = s.localizedName
+                    break
+                }
+            }
+        }
+        externalDisplayName = found
     }
 
     func scanApps() {
@@ -506,6 +526,7 @@ final class PC: ObservableObject {
         }
         if prof?.hideWine == true { extraEnv["WINPC_HIDE_WINE"] = "1" }
         if prof?.noIME == true { extraEnv["WINPC_NO_IME"] = "1" }
+        if prof?.screenShare == true { extraEnv["WINPC_SCREEN_SHARE"] = "1" }
         let effectiveLocale = extraEnv["LC_ALL"] ?? Conf.envVars(file: confPath(prefix: prefix))["LC_ALL"]
         let locNote = extraEnv["LC_ALL"].map { autoJP ? L(" [Auto JP Locale: \($0)]", " [자동 일본어 로케일: \($0)]") : L(" [Locale: \($0)]", " [로케일: \($0)]") } ?? ""
         lastActiveAt = Date()
@@ -669,6 +690,11 @@ final class PC: ObservableObject {
     func setNoIME(_ path: String, _ disable: Bool) {
         guard let name = updateProfile(path, mutate: { $0["noIME"] = disable ? true : nil }) else { return }
         say(L("\(name): Game Keyboard Mode \(disable ? "enabled" : "disabled") (takes effect on next launch)", "\(name): 게임 키보드 모드 \(disable ? "켬" : "끔") (다음 실행부터 적용)"))
+    }
+    /// Toggles per-program Screen Sharing & AirPlay mode (WINPC_SCREEN_SHARE=1).
+    func setScreenShare(_ path: String, _ enable: Bool) {
+        guard let name = updateProfile(path, mutate: { $0["screenShare"] = enable ? true : nil }) else { return }
+        say(L("\(name): Screens/AirPlay Mode \(enable ? "enabled" : "disabled") (takes effect on next launch)", "\(name): 화면 공유·AirPlay 모드 \(enable ? "켬" : "끔") (다음 실행부터 적용)"))
     }
     /// Clears all per-program overrides (graphics, locale, args) for one program back to automatic defaults.
     func clearProfile(_ path: String) {
@@ -965,8 +991,9 @@ final class PC: ObservableObject {
         if !largeAddress { env["WINE_LARGE_ADDRESS_AWARE"] = "0" }
         if hideWine { env["WINPC_HIDE_WINE"] = "1" }
         if noIME { env["WINPC_NO_IME"] = "1" }
+        if screenShare { env["WINPC_SCREEN_SHARE"] = "1" }
         if defaultLocale != "default" { env["LC_ALL"] = defaultLocale; env["LANG"] = defaultLocale }
-        let r = retina, c = cmdIsCtrl, o = optIsAlt, gp = singleGamepad, vars = env
+        let r = retina, c = cmdIsCtrl, o = optIsAlt, gp = singleGamepad, ss = screenShare, vd = virtualDesktop, vars = env
         job(L("Save Graphics & Input Settings", "그래픽·키보드 설정 저장")) {
             try Conf.setEnvVars(vars)
             try importReg("""
@@ -976,9 +1003,12 @@ final class PC: ObservableObject {
             "RightCommandIsCtrl"="\(c ? "y" : "n")"
             "LeftOptionIsAlt"="\(o ? "y" : "n")"
             "RightOptionIsAlt"="\(o ? "y" : "n")"
+            "CaptureDisplaysForFullscreen"="\(ss ? "n" : "y")"
 
             [HKEY_CURRENT_USER\\Control Panel\\Desktop]
             "LogPixels"=dword:\(r ? "000000c0" : "00000060")
+
+            \(virtualDesktopReg(resolution: vd))
 
             \(winebusReg(disableHidraw: gp))
             """)
@@ -1113,6 +1143,10 @@ struct DesktopTab: View {
         Menu(L("Compatibility Options", "호환 옵션")) {
             let hiddenNow = PC.exeName(a.path).flatMap { pc.profiles[$0]?.hideWine } == true
             let noIMENow = PC.exeName(a.path).flatMap { pc.profiles[$0]?.noIME } == true
+            let ssNow = PC.exeName(a.path).flatMap { pc.profiles[$0]?.screenShare } == true
+            Button(ssNow ? L("Disable Screens / AirPlay Mode", "화면 공유·AirPlay 모드 끄기") : L("Enable Screens / AirPlay Mode", "화면 공유·AirPlay 모드 켜기")) {
+                pc.setScreenShare(a.path, !ssNow)
+            }
             Button(noIMENow ? L("Disable Game Keyboard Mode", "게임 키보드 모드 끄기 (한글 입력 허용)") : L("Enable Game Keyboard Mode (IME-free WASD)", "게임 키보드 모드 켜기 (한/영 무관 WASD)")) {
                 pc.setNoIME(a.path, !noIMENow)
             }
@@ -1421,6 +1455,11 @@ struct AppInspectorPanel: View {
                         set: { pc.setNoIME(item.path, $0) }
                     )).controlSize(.small)
 
+                    Toggle(L("Screens / AirPlay Remote Mode", "화면 공유·AirPlay 모드"), isOn: Binding(
+                        get: { profile?.screenShare == true },
+                        set: { pc.setScreenShare(item.path, $0) }
+                    )).controlSize(.small)
+
                     Toggle(L("Hide Wine Environment (user-mode launchers)", "Wine 환경 숨김 (유저모드 런처)"), isOn: Binding(
                         get: { profile?.hideWine == true },
                         set: { pc.setHideWine(item.path, $0) }
@@ -1535,19 +1574,39 @@ struct GraphicsTab: View {
                         Button(L("Quiet / Cool", "저소음·발열 억제")) {
                             pc.backend = "auto"; pc.msync = true; pc.retina = false; pc.fpsCap = 60
                             pc.dxr = false; pc.hud = false; pc.singleGamepad = true; pc.idleSleepMinutes = 5
+                            pc.screenShare = false; pc.virtualDesktop = "off"
                         }
                         Button(L("Balanced (Recommended)", "균형 (권장)")) {
                             pc.backend = "auto"; pc.msync = true; pc.retina = false; pc.fpsCap = 60
                             pc.dxr = false; pc.singleGamepad = true; pc.idleSleepMinutes = 10
+                            pc.screenShare = false; pc.virtualDesktop = "off"
                         }
                         Button(L("Max Performance", "최대 성능")) {
                             pc.backend = "auto"; pc.msync = true; pc.retina = false; pc.fpsCap = 0
                             pc.singleGamepad = true; pc.idleSleepMinutes = 10
+                            pc.screenShare = false; pc.virtualDesktop = "off"
+                        }
+                        Button(L("Screens · AirPlay", "화면 공유·AirPlay")) {
+                            pc.backend = "auto"; pc.msync = true; pc.retina = false; pc.fpsCap = 60
+                            pc.dxr = false; pc.hud = false; pc.singleGamepad = true; pc.idleSleepMinutes = 10
+                            pc.screenShare = true; pc.virtualDesktop = "1920x1080"
                         }
                         Spacer()
                     }
-                    Text(L("Quiet/Cool caps FPS at 60, disables Retina, and sleeps idle engine after 5 min. Click [Save Settings] below to apply.",
-                           "저소음·발열 억제: 60 FPS 상한, 레티나 비활성, 5분 자동 절전. 프리셋 선택 후 하단 [설정 저장]을 누르십시오."))
+                    Text(L("Screens · AirPlay disables display capture, enables VNC/Screens 3D mouse delta synthesis, caps 60 FPS at 1x scale, and uses a 1080p Virtual Desktop. Click [Save Settings] below to apply.",
+                           "화면 공유·AirPlay 프리셋은 디스플레이 독점 캡처 차단, Screens/VNC 원격 3D 마우스 보정, 1x 60 FPS, 1080p 가상 데스크톱을 설정합니다. 선택 후 하단 [설정 저장]을 누르십시오."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Section(L("Screen Sharing & AirPlay (Screens / VNC / AirPlay)", "화면 공유 · AirPlay (Screens / VNC / AirPlay)")) {
+                    Toggle(L("Screen Sharing & AirPlay Mode (WINPC_SCREEN_SHARE)", "화면 공유·AirPlay 호환 모드 (WINPC_SCREEN_SHARE)"), isOn: $pc.screenShare)
+                    Picker(L("Virtual Desktop (Windowed Fullscreen)", "가상 데스크톱 (창 모드 강제)"), selection: $pc.virtualDesktop) {
+                        Text(L("Off (Direct macOS Windows)", "끔 (기본 · 개별 macOS 창)")).tag("off")
+                        Text(L("1280×720 (HD · Low Bandwidth)", "1280×720 (HD · 원격 저대역폭)")).tag("1280x720")
+                        Text("1600×900").tag("1600x900")
+                        Text(L("1920×1080 (Full HD · Recommended for AirPlay)", "1920×1080 (Full HD · AirPlay 권장)")).tag("1920x1080")
+                    }
+                    Text(L("Prevents exclusive display capture (black VNC screen) and destructive resolution switches (AirPlay disconnect), unlocks VNC cursor confinement, and synthesizes 3D camera mouse deltas for Screens/VNC. Virtual Desktop keeps stubborn fullscreen games inside one draggable macOS window.",
+                           "독점 디스플레이 캡처(Screens 검은 화면)와 해상도 강제 변경(AirPlay 끊김)을 차단하고, VNC 원격 커서 잠금 해제 및 3D 시점 마우스 델타 자동 보정을 활성화합니다. 가상 데스크톱을 켜면 전체 화면 게임도 AirPlay·Screens로 자유롭게 옮길 수 있는 단일 창으로 실행됩니다."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section(L("Graphics Backend", "그래픽 엔진")) {
@@ -1975,6 +2034,11 @@ struct Root: View {
                     tint: pc.isolated ? .green : .orange
                 )
                 CapabilityPill(icon: "keyboard", text: L("CJK IME · Game Keyboard", "한글 IME · 게임 키보드"), tint: .secondary)
+                if pc.screenShare {
+                    CapabilityPill(icon: "display.2", text: L("Screens · AirPlay Mode", "화면 공유·AirPlay 모드"), tint: .green)
+                } else if let extName = pc.externalDisplayName {
+                    CapabilityPill(icon: "display.2", text: extName, tint: .blue)
+                }
                 if pc.advertiseAVX {
                     CapabilityPill(icon: "bolt", text: "AVX2", tint: .secondary)
                 }

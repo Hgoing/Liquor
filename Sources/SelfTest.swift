@@ -563,6 +563,17 @@ func selfTest() -> Never {
           && EngineManager.parseSHA256Sums(sumsText, filename: "other.zip") == nil,
           "updater: GitHub Release JSON 및 SHA256SUMS.txt 파싱 검증")
 
+    // Screen Sharing / AirPlay per-app rule & Virtual Desktop registry helpers
+    let ssRules = compatRules(profiles: ["remote.exe": Profile(graphics: "dxmt", screenShare: true)])
+    let vdReg1080 = virtualDesktopReg(resolution: "1920x1080")
+    let vdUserReg = "[Software\\\\Wine\\\\Explorer] 1\n\"Desktop\"=\"Default\"\n\n[Software\\\\Wine\\\\Explorer\\\\Desktops] 2\n\"Default\"=\"1920x1080\"\n"
+    check(ssRules.contains("remote.exe\tscreen_share=1")
+          && vdReg1080.contains("\"Default\"=\"1920x1080\"")
+          && virtualDesktopReg(resolution: "off").contains("\"Desktop\"=-")
+          && readVirtualDesktop(in: vdUserReg) == "1920x1080"
+          && readVirtualDesktop(in: "") == "off",
+          "remote-play: screen_share=1 규칙 생성 및 가상 데스크톱 레지스트리 읽기/쓰기")
+
     print(fails == 0 ? "selftest ok" : "selftest FAILED: \(fails)")
     exit(fails == 0 ? 0 : 1)
 }

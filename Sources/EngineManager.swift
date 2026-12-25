@@ -12,9 +12,9 @@ struct AppUpdate: Equatable {
 }
 
 enum EngineManager {
-    static let engineVersion = "1.0.1"
-    static let engineReleaseURL = "https://github.com/Hgoing/Liquor/releases/download/v1.0.1/LiquorEngine-1.0.1-macos.tar.xz"
-    static let engineSHA256 = "7a3c9994ccbf7c1dd3ff85c9a1c04aabf5554e6525f116afffb38a732ae6b3a4"
+    static let engineVersion = "1.0.2"
+    static let engineReleaseURL = "https://github.com/Hgoing/Liquor/releases/download/v1.4.0/LiquorEngine-1.0.2-macos.tar.xz"
+    static let engineSHA256 = "1631733604e0cce0de3b1f60321c4088ca1f63239aec886324b85fda76eb8504"
 
     static let winetricksVersion = "20260125"
     static let winetricksURL = "https://raw.githubusercontent.com/Winetricks/winetricks/20260125/src/winetricks"
@@ -23,7 +23,7 @@ enum EngineManager {
     static let latestReleaseAPI = "https://api.github.com/repos/Hgoing/Liquor/releases/latest"
 
     static var currentAppVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.3.0"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.4.0"
     }
 
     static func isEngineInstalled(at dir: String = runtime) -> Bool {
