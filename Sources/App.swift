@@ -1,4 +1,4 @@
-// WinPC UI: each bottle (Wine prefix) is one Windows computer; its programs run as Mac windows.
+// Liquor UI: each bottle (Wine prefix) is one Windows computer; its programs run as Mac windows.
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
@@ -97,7 +97,7 @@ final class PC: ObservableObject {
     init() {
         reload()
         maintainAndWarm()
-        // Adaptive polling: 10 s while WinPC is focused, 30 s while playing a game in the foreground (3x fewer wakeups)
+        // Adaptive polling: 10 s while Liquor is focused, 30 s while playing a game in the foreground (3x fewer wakeups)
         Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { _ in
             Task { @MainActor in
                 guard self.busy == nil else { return }
@@ -110,7 +110,7 @@ final class PC: ObservableObject {
         }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
             let pfx = bottle
-            // Only stop an idle warm server; never kill active Windows games/apps when WinPC.app closes
+            // Only stop an idle warm server; never kill active Windows games/apps when Liquor.app closes
             if Procs.running(pfx).isEmpty && !Procs.pidsInBottle(pfx).isEmpty {
                 _ = sh(wineserverExe, ["-k"], env: ["WINEPREFIX": pfx], timeout: 3)
             }
@@ -233,7 +233,7 @@ final class PC: ObservableObject {
         // not while old-engine cleanup is due: iconx would keep the computer "on" and the cleanup would skip
         guard !missing.isEmpty, busy == nil, !iconsLoading, !legacyPending(prefix: prefix) else { return }
         iconsLoading = true
-        let tmpName = "winpc-icons-\(UUID().uuidString.prefix(8))"
+        let tmpName = "liquor-icons-\(UUID().uuidString.prefix(8))"
         DispatchQueue.global().async {
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             let tmp = "\(prefix)/drive_c/windows/temp/\(tmpName)"
@@ -316,8 +316,8 @@ final class PC: ObservableObject {
         guard running.isEmpty else { say("✗ 실행 중인 프로그램이 있어 절전할 수 없어요"); return }
         let prefix = bottle, ram = Resources.formatRAM(usage.totalRAMMB)
         job("대기 엔진 절전") {
-            guard Procs.running(prefix).isEmpty else { throw WinPCError("실행 중인 프로그램이 있어요") }
-            if !stopBottle(prefix: prefix) { throw WinPCError("엔진이 시간 안에 꺼지지 않았어요") }
+            guard Procs.running(prefix).isEmpty else { throw LiquorError("실행 중인 프로그램이 있어요") }
+            if !stopBottle(prefix: prefix) { throw LiquorError("엔진이 시간 안에 꺼지지 않았어요") }
             DispatchQueue.main.async { self.say("백그라운드 엔진을 꺼서 메모리(\(ram))를 회수했어요") }
         }
     }
@@ -341,7 +341,7 @@ final class PC: ObservableObject {
         guard running.isEmpty else { say("✗ 실행 중인 프로그램을 끈 뒤 캐시를 비우세요"); return }
         let prefix = bottle
         job("셰이더·영상 캐시 비우기") {
-            guard Procs.running(prefix).isEmpty else { throw WinPCError("실행 중인 프로그램이 있어요") }
+            guard Procs.running(prefix).isEmpty else { throw LiquorError("실행 중인 프로그램이 있어요") }
             _ = stopBottle(prefix: prefix)
             let freed = Resources.clearCache(prefix: prefix)
             DispatchQueue.main.async { self.say("캐시 \(Resources.formatBytes(freed)) 비움 (다음 실행 시 자동 재생성)") }
@@ -352,7 +352,7 @@ final class PC: ObservableObject {
         guard running.isEmpty else { say("✗ 실행 중인 프로그램을 끈 뒤 임시 파일을 비우세요"); return }
         let prefix = bottle
         job("임시 설치 파일 비우기") {
-            guard Procs.running(prefix).isEmpty else { throw WinPCError("실행 중인 프로그램이 있어요") }
+            guard Procs.running(prefix).isEmpty else { throw LiquorError("실행 중인 프로그램이 있어요") }
             let freed = Resources.clearTemp(prefix: prefix)
             DispatchQueue.main.async { self.say("임시 파일 \(Resources.formatBytes(freed)) 비움") }
         }
@@ -627,7 +627,7 @@ final class PC: ObservableObject {
     func shutdown() {
         let prefix = bottle
         job("\(pcName) 끄기") {
-            if !stopBottle(prefix: prefix) { throw WinPCError("시간 안에 꺼지지 않았어요") }
+            if !stopBottle(prefix: prefix) { throw LiquorError("시간 안에 꺼지지 않았어요") }
             try Self.maintain(prefix: prefix) { m in DispatchQueue.main.async { self.say(m) } }   // off now: good moment
         }
     }
@@ -721,7 +721,7 @@ final class PC: ObservableObject {
             let r = sh(wineExe, ["wineboot", "-i"], env: ["WINEPREFIX": path], timeout: 600)
             _ = stopBottle(prefix: path)
             if r.ok { prepareEngine(prefix: path); applyIsolation(prefix: path); try applyWinLook(prefix: path) }
-            if !r.ok || !FileManager.default.fileExists(atPath: "\(path)/drive_c") { throw WinPCError("윈도우 설치 실패 (코드 \(r.code))") }
+            if !r.ok || !FileManager.default.fileExists(atPath: "\(path)/drive_c") { throw LiquorError("윈도우 설치 실패 (코드 \(r.code))") }
         } then: {
             if pcName == name { self.reload(); self.maintainAndWarm() }
             else { self.switchPC(name) }
@@ -734,7 +734,7 @@ final class PC: ObservableObject {
         let path = pcPath(name)
         let snaps = name == firstPCName ? "\(support)/Snapshots" : "\(support)/PCSnapshots/\(name)"
         job("컴퓨터 지우기: \(name)") {
-            guard stopBottle(prefix: path) else { throw WinPCError("\(name)이(가) 꺼지지 않았어요") }
+            guard stopBottle(prefix: path) else { throw LiquorError("\(name)이(가) 꺼지지 않았어요") }
             try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
             if FileManager.default.fileExists(atPath: snaps) { try FileManager.default.trashItem(at: URL(fileURLWithPath: snaps), resultingItemURL: nil) }
         }
@@ -743,7 +743,7 @@ final class PC: ObservableObject {
     func reboot() {
         job("\(pcName) 다시 시작") {
             let r = sh(wineExe, ["wineboot", "-r"], timeout: 120)
-            if !r.ok { throw WinPCError("wineboot 코드 \(r.code)") }
+            if !r.ok { throw LiquorError("wineboot 코드 \(r.code)") }
         }
     }
 
@@ -768,7 +768,7 @@ final class PC: ObservableObject {
                 guard !line.contains("mvk-"), !line.hasPrefix("\t"), !line.hasPrefix("Executing") else { return }
                 DispatchQueue.main.async { self.say(line) }
             }
-            if !r.ok { throw WinPCError("winetricks 코드 \(r.code)") }
+            if !r.ok { throw LiquorError("winetricks 코드 \(r.code)") }
         }
     }
 
@@ -779,9 +779,9 @@ final class PC: ObservableObject {
             defer { try? FileManager.default.removeItem(atPath: f) }
             let d = sh("/usr/bin/curl", ["-fsSL", "--max-time", "300", "-o", f,
                                          "https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe"], timeout: 320)
-            if !d.ok { throw WinPCError("Steam 설치 파일 받기 실패 (curl \(d.code))") }
+            if !d.ok { throw LiquorError("Steam 설치 파일 받기 실패 (curl \(d.code))") }
             let r = sh(wineExe, [wf, "/S"], timeout: 900)
-            if !r.ok { throw WinPCError("Steam 설치 프로그램 코드 \(r.code)") }
+            if !r.ok { throw LiquorError("Steam 설치 프로그램 코드 \(r.code)") }
         }
     }
 

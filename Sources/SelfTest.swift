@@ -1,11 +1,11 @@
-// `WinPC --selftest`: checks the core on temp files only (never touches the real bottle).
+// `Liquor --selftest`: checks the core on temp files only (never touches the real bottle).
 import Foundation
 
 func selfTest() -> Never {
     var fails = 0
     func check(_ ok: Bool, _ what: String) { print(ok ? "✓" : "✗", what); if !ok { fails += 1 } }
     let fm = FileManager.default
-    let t = NSTemporaryDirectory() + "winpc-selftest-\(UUID().uuidString)"
+    let t = NSTemporaryDirectory() + "liquor-selftest-\(UUID().uuidString)"
     try! fm.createDirectory(atPath: t, withIntermediateDirectories: true)
     defer { try? fm.removeItem(atPath: t) }
 
@@ -135,7 +135,7 @@ func selfTest() -> Never {
     check(cl.count == 3 && (try? String(contentsOfFile: lp + "/winpc.conf", encoding: .utf8)) == "[EnvironmentVariables]\n\"WINEMSYNC\" = \"1\"\n"
           && !fm.fileExists(atPath: lp + "/drive_c/windows/system32/cxmklnk.exe") && fm.fileExists(atPath: lp + "/drive_c/windows/system32/notepad.exe")
           && regBody.contains("CrossOverFallback"), "legacy: 설정·cx 도구·레지스트리 정리")
-    for p in (try? fm.contentsOfDirectory(atPath: home + "/.Trash")) ?? [] where p.hasPrefix("WinPC-CrossOver-leftovers-legacy-") {
+    for p in (try? fm.contentsOfDirectory(atPath: home + "/.Trash")) ?? [] where p.hasPrefix("Liquor-CrossOver-leftovers-legacy-") {
         try? fm.removeItem(atPath: home + "/.Trash/" + p)   // selftest's own dummy files
     }
 

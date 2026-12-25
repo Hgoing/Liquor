@@ -40,7 +40,7 @@ var pinsFile: String { pcName == firstPCName ? "\(support)/pins.json" : "\(suppo
 var confFile: String { confPath(prefix: bottle) }
 let winetricksBin = ["/opt/homebrew/bin/winetricks", "/usr/local/bin/winetricks"].first { FileManager.default.isExecutableFile(atPath: $0) }
 
-struct WinPCError: Error, CustomStringConvertible {
+struct LiquorError: Error, CustomStringConvertible {
     let description: String
     init(_ s: String) { description = s }
 }
@@ -258,7 +258,7 @@ func wine(_ args: [String], wait: Bool = false, cwd: String? = nil) {
     else { _ = try? spawn(wineExe, args, cwd: cwd) }
 }
 
-/// winetricks calls plain `wine`/`wineserver`: route them to the WinPC runtime and this PC (test mode included).
+/// winetricks calls plain `wine`/`wineserver`: route them to the Liquor runtime and this PC (test mode included).
 func writeShims() throws {
     try FileManager.default.createDirectory(atPath: shimDir, withIntermediateDirectories: true)
     let q = "'" + bottle.replacingOccurrences(of: "'", with: "'\\''") + "'"
@@ -302,8 +302,8 @@ enum Conf {
 
     static func validate(_ vars: [String: String]) throws {
         for (k, v) in vars {
-            if k.isEmpty || k.contains(where: { "\"\r\n= ".contains($0) }) { throw WinPCError("환경 변수 이름이 잘못됐어요: \(k)") }
-            if v.contains(where: { "\"\r\n".contains($0) }) { throw WinPCError("값에 따옴표·줄바꿈은 못 써요: \(k)") }
+            if k.isEmpty || k.contains(where: { "\"\r\n= ".contains($0) }) { throw LiquorError("환경 변수 이름이 잘못됐어요: \(k)") }
+            if v.contains(where: { "\"\r\n".contains($0) }) { throw LiquorError("값에 따옴표·줄바꿈은 못 써요: \(k)") }
         }
     }
 
@@ -480,7 +480,7 @@ let winLookReg = """
 [-HKEY_CURRENT_USER\\Software\\Wine\\AppDefaults\\winewrapper.exe]
 [-HKEY_CURRENT_USER\\Software\\CrossOver]
 [-HKEY_LOCAL_MACHINE\\Software\\CodeWeavers]
-; WinPC lists programs itself: no Mac menu/launcher files from installers
+; Liquor lists programs itself: no Mac menu/launcher files from installers
 [HKEY_CURRENT_USER\\Software\\Wine\\DllOverrides]
 "winemenubuilder.exe"=""
 ; Gamepad single-input on macOS: keep SDL2 active and disable raw IOHID to prevent double inputs
@@ -518,7 +518,7 @@ func cleanLegacy(prefix: String = bottle, isOff: (() -> Bool)? = nil, reg: ((Str
     let regDirty = legacyRegDirty(sysReg)
     guard confText.contains("[Bottle]") || !cx.isEmpty || regDirty else { return [] }
     guard (isOff ?? { Procs.pidsInBottle(prefix).isEmpty })() else { return [] }
-    let trash = "\(home)/.Trash/WinPC-CrossOver-leftovers-\((prefix as NSString).lastPathComponent)-\(Int(Date().timeIntervalSince1970))"
+    let trash = "\(home)/.Trash/Liquor-CrossOver-leftovers-\((prefix as NSString).lastPathComponent)-\(Int(Date().timeIntervalSince1970))"
     if confText.contains("[Bottle]") {
         // keep only this computer's settings section; the rest is CrossOver's bottle manager config
         try? fm.createDirectory(atPath: trash, withIntermediateDirectories: true)
@@ -592,7 +592,7 @@ func migrateUserName(prefix: String = bottle, isOff: (() -> Bool)? = nil, snapsh
         let p = "\(prefix)/\(f)"
         guard var s = try? String(contentsOfFile: p, encoding: .utf8) else { continue }
         s = s.replacingOccurrences(of: "\\\\users\\\\crossover", with: "\\\\users\\\\User", options: .caseInsensitive)
-        s = s.replacingOccurrences(of: "\"CrossOver HTML engine\"", with: "\"WinPC HTML engine\"")
+        s = s.replacingOccurrences(of: "\"CrossOver HTML engine\"", with: "\"Liquor HTML engine\"")
         try s.write(toFile: p, atomically: true, encoding: .utf8)
     }
     return true
@@ -639,7 +639,7 @@ func loadProfiles() -> [String: Profile] {
 /// This computer's rule file for the engine (<prefix>/winpc-compat.txt): only what the user chose per program.
 /// Everything else the engine decides itself when a program starts (Engine 2.0: PE imports, CEF, caches).
 func compatRules(profiles: [String: Profile]) -> String {
-    var lines = ["# written by WinPC: <exe><TAB>graphics=<translator> | locale=<LC_ALL> | hide_wine=1 | no_ime=1 | <args appended>"]
+    var lines = ["# written by Liquor: <exe><TAB>graphics=<translator> | locale=<LC_ALL> | hide_wine=1 | no_ime=1 | <args appended>"]
     for (name, prof) in profiles.sorted(by: { $0.key < $1.key }) {
         if let g = prof.graphics { lines.append("\(name)\tgraphics=\(g)") }
         if let l = prof.locale, !l.isEmpty { lines.append("\(name)\tlocale=\(l)") }   // also when Steam starts it
@@ -650,7 +650,7 @@ func compatRules(profiles: [String: Profile]) -> String {
     return lines.joined(separator: "\n") + "\n"
 }
 
-private let rulesQueue = DispatchQueue(label: "winpc.rules")   // one writer at a time
+private let rulesQueue = DispatchQueue(label: "liquor.rules")   // one writer at a time
 
 func writeCompatRules(prefix: String = bottle) {
     rulesQueue.sync {
@@ -843,7 +843,7 @@ func warmServer(prefix: String = bottle) {
 func applyWinLook(prefix: String = bottle) throws {
     let dir = "\(prefix)/drive_c/windows/resources/themes/liquor"
     guard let src = Bundle.main.path(forResource: "liquor", ofType: "msstyles"),
-          FileManager.default.fileExists(atPath: src) else { throw WinPCError("테마 파일(liquor.msstyles)이 앱 번들에 없어요") }
+          FileManager.default.fileExists(atPath: src) else { throw LiquorError("테마 파일(liquor.msstyles)이 앱 번들에 없어요") }
     try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     try? FileManager.default.removeItem(atPath: "\(dir)/liquor.msstyles")
     try FileManager.default.copyItem(atPath: src, toPath: "\(dir)/liquor.msstyles")
@@ -860,8 +860,8 @@ func importReg(_ body: String, prefix: String = bottle) throws {
     data.append(text.data(using: .utf16LittleEndian)!)
     try data.write(to: URL(fileURLWithPath: f))
     let r = sh(wineExe, ["regedit", "/S", wf], env: ["WINEPREFIX": prefix], timeout: 120)
-    if !r.ok { throw WinPCError("레지스트리 쓰기 실패 (코드 \(r.code))") }
-    if !stopBottle(prefix: prefix) { throw WinPCError("레지스트리를 저장하려고 컴퓨터를 껐는데 꺼지지 않았어요") } // flush user.reg
+    if !r.ok { throw LiquorError("레지스트리 쓰기 실패 (코드 \(r.code))") }
+    if !stopBottle(prefix: prefix) { throw LiquorError("레지스트리를 저장하려고 컴퓨터를 껐는데 꺼지지 않았어요") } // flush user.reg
 }
 
 /// Value of `"name"="..."` inside one registry key block of user.reg.

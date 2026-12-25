@@ -1,10 +1,18 @@
-# Liquor
+<p align="center">
+  <img src="Resources/AppIconPreview.png" width="128" height="128" alt="Liquor app icon" />
+</p>
 
-**Native macOS Windows PC Manager for Apple Silicon** — powered by a custom-patched Wine 10 engine, automatic per-executable graphics routing, instant APFS snapshots, and CJK/Korean IME polish.
+<h1 align="center">Liquor</h1>
 
-[![macOS 14+ Apple Silicon](https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-black?logo=apple)](https://github.com/Hgoing/Liquor/releases)
-[![Engine](https://img.shields.io/badge/Engine-Wine%2010%20%2B%20DXMT%20%2B%20DXVK-blue)](./engine-patches)
-[![License](https://img.shields.io/badge/License-MIT%20%2F%20LGPL--2.1--or--later-green)](./LICENSE)
+<p align="center">
+  <strong>Native macOS Windows PC Manager for Apple Silicon</strong> — powered by a custom-patched Wine 10 engine, automatic per-executable graphics routing, instant APFS snapshots, and CJK/Korean IME polish.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Hgoing/Liquor/releases"><img src="https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-black?logo=apple" alt="macOS 14+ Apple Silicon" /></a>
+  <a href="./engine-patches"><img src="https://img.shields.io/badge/Engine-Wine%2010%20%2B%20DXMT%20%2B%20DXVK-blue" alt="Wine 10 + DXMT + DXVK" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT%20%2F%20LGPL--2.1--or--later-green" alt="License" /></a>
+</p>
 
 ---
 

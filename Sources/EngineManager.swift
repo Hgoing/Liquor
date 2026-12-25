@@ -23,7 +23,7 @@ enum EngineManager {
     /// Streams file bytes through SHA-256 without loading the entire archive into memory.
     static func sha256(fileAt path: String) throws -> String {
         guard let fh = FileHandle(forReadingAtPath: path) else {
-            throw WinPCError("파일을 열 수 없어요: \(path)")
+            throw LiquorError("파일을 열 수 없어요: \(path)")
         }
         defer { try? fh.close() }
         var hasher = SHA256()
@@ -49,7 +49,7 @@ enum EngineManager {
         let dl = sh("/usr/bin/curl", ["-fSL", "--retry", "3", "--connect-timeout", "30", "-o", part, url], timeout: 1800)
         guard dl.ok, fm.fileExists(atPath: part) else {
             try? fm.removeItem(atPath: part)
-            throw WinPCError("엔진 다운로드 실패 (curl 코드 \(dl.code))")
+            throw LiquorError("엔진 다운로드 실패 (curl 코드 \(dl.code))")
         }
 
         let cleanExpected = expectedSHA256.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -58,7 +58,7 @@ enum EngineManager {
             let actual = try sha256(fileAt: part)
             guard actual == cleanExpected else {
                 try? fm.removeItem(atPath: part)
-                throw WinPCError("다운로드 파일 검증 실패 (SHA-256 불일치)")
+                throw LiquorError("다운로드 파일 검증 실패 (SHA-256 불일치)")
             }
         }
         try? fm.removeItem(atPath: archive)
@@ -71,7 +71,7 @@ enum EngineManager {
         onStatus("Liquor 엔진 압축 해제 중...")
         let ex = sh("/usr/bin/tar", ["-xJf", archive, "--strip-components=1", "-C", staging], timeout: 600)
         guard ex.ok, isEngineInstalled(at: staging) else {
-            throw WinPCError("엔진 압축 해제 실패 (tar 코드 \(ex.code))")
+            throw LiquorError("엔진 압축 해제 실패 (tar 코드 \(ex.code))")
         }
 
         try fm.createDirectory(atPath: (dest as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
@@ -104,7 +104,7 @@ enum EngineManager {
     /// Imports official Apple Game Porting Toolkit (D3DMetal) from a user-supplied .dmg or extracted folder.
     static func importGPTK(from path: String, engineDir: String = runtime, onStatus: @escaping (String) -> Void) throws {
         guard isEngineInstalled(at: engineDir) else {
-            throw WinPCError("먼저 Liquor 엔진을 설치해 주세요")
+            throw LiquorError("먼저 Liquor 엔진을 설치해 주세요")
         }
         let fm = FileManager.default
         var mountPoint: String? = nil
@@ -118,7 +118,7 @@ enum EngineManager {
                   let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
                   let entities = plist["system-entities"] as? [[String: Any]],
                   let mp = entities.compactMap({ $0["mount-point"] as? String }).first else {
-                throw WinPCError("DMG를 마운트하지 못했어요")
+                throw LiquorError("DMG를 마운트하지 못했어요")
             }
             mountPoint = mp
             searchRoot = mp
@@ -130,7 +130,7 @@ enum EngineManager {
         }
 
         guard let libRoot = findGPTKLibRoot(in: searchRoot) else {
-            throw WinPCError("Apple Game Porting Toolkit(redist/lib/external/D3DMetal.framework)을 찾지 못했어요")
+            throw LiquorError("Apple Game Porting Toolkit(redist/lib/external/D3DMetal.framework)을 찾지 못했어요")
         }
 
         onStatus("D3DMetal 설치 중...")
@@ -143,7 +143,7 @@ enum EngineManager {
         try fm.copyItem(atPath: "\(libRoot)/wine", toPath: d3dDst)
 
         guard isD3DMetalInstalled(at: engineDir) else {
-            throw WinPCError("D3DMetal 복사가 완료되지 않았어요")
+            throw LiquorError("D3DMetal 복사가 완료되지 않았어요")
         }
         onStatus("Apple GPTK (D3DMetal) 설치 완료 — DX12 게임을 사용할 수 있어요")
     }

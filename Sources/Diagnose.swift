@@ -416,7 +416,7 @@ enum Diagnose {
     }
 }
 
-/// Incrementally tails Steam's Wine log so kernel anti-cheat failures in Steam-launched games surface in WinPC.
+/// Incrementally tails Steam's Wine log so kernel anti-cheat failures in Steam-launched games surface in Liquor.
 struct SteamLogWatcher {
     private var offset: UInt64 = 0
     private var initialized = false
