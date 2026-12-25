@@ -412,6 +412,56 @@ func mergedOverrides(user: String?) -> String {
     return (mine + (ours.isEmpty ? [] : [ours.joined(separator: ",") + "=n,b"])).joined(separator: ";")
 }
 
+/// Detects installed winetricks verbs from both `winetricks.log` and native Microsoft MSI entries in `system.reg`
+/// (e.g., VC++ 2015–2022 installed directly by Steam or game installers).
+func detectInstalledVerbs(prefix: String = bottle) -> Set<String> {
+    let wl = (try? String(contentsOfFile: "\(prefix)/winetricks.log", encoding: .utf8)) ?? ""
+    var set = Set(wl.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+    let sysReg = ((try? String(contentsOfFile: "\(prefix)/system.reg", encoding: .utf8)) ?? "").lowercased()
+    if !sysReg.isEmpty {
+        if sysReg.contains("vcruntimeminimum") && (sysReg.contains("}v14.") || sysReg.contains("displayversion\"=\"14.")) {
+            set.insert("vcrun2022")
+        }
+        if sysReg.contains("vcruntimeminimum") && (sysReg.contains("}v12.") || sysReg.contains("displayversion\"=\"12.")) {
+            set.insert("vcrun2013")
+        }
+        if sysReg.contains("vcruntimeminimum") && (sysReg.contains("}v11.") || sysReg.contains("displayversion\"=\"11.")) {
+            set.insert("vcrun2012")
+        }
+        if sysReg.contains("microsoft visual c++ 2010") { set.insert("vcrun2010") }
+        if sysReg.contains("microsoft visual c++ 2008") { set.insert("vcrun2008") }
+    }
+    return set
+}
+
+/// True when a native Microsoft VC++ runtime is already installed in `system.reg` (outside winetricks).
+func isNativeVCRuntimeInstalled(_ verb: String, prefix: String = bottle) -> Bool {
+    guard ["vcrun2022", "vcrun2013", "vcrun2012", "vcrun2010", "vcrun2008"].contains(verb) else { return false }
+    let wl = (try? String(contentsOfFile: "\(prefix)/winetricks.log", encoding: .utf8)) ?? ""
+    let logSet = Set(wl.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+    return !logSet.contains(verb) && detectInstalledVerbs(prefix: prefix).contains(verb)
+}
+
+/// Appends a verb to `winetricks.log` if not already recorded.
+func recordWinetricksVerb(_ verb: String, prefix: String = bottle) {
+    let path = "\(prefix)/winetricks.log"
+    let cur = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+    let lines = cur.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    guard !lines.contains(verb) else { return }
+    let sep = cur.isEmpty || cur.hasSuffix("\n") ? "" : "\n"
+    try? (cur + sep + verb + "\n").write(toFile: path, atomically: true, encoding: .utf8)
+}
+
+/// True when Microsoft installer failed with ERROR_PRODUCT_VERSION (0x666 = 1638, low byte 102):
+/// a newer version of the same runtime is already installed.
+func isWinetricksNewerVersionError(_ output: String) -> Bool {
+    let low = output.lowercased()
+    return low.contains("returned status 102")
+        || low.contains("0x80070666")
+        || low.contains("exit code: 0x666")
+        || low.contains("newer version is installed")
+}
+
 /// True when an existing Retina computer hasn't enabled WINPC_METALFX in its config yet.
 func metalFXPending(prefix: String) -> Bool {
     guard let reg = try? String(contentsOfFile: "\(prefix)/user.reg", encoding: .utf8),

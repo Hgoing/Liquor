@@ -33,7 +33,7 @@ Liquor treats each Wine prefix as an isolated **Windows PC** whose programs run 
 ## Installation
 
 ### Option 1: Prebuilt App (Recommended)
-1. Download `Liquor-1.1.0-macos-arm64.zip` from the [Latest Release](https://github.com/Hgoing/Liquor/releases/latest).
+1. Download `Liquor-1.1.1-macos-arm64.zip` from the [Latest Release](https://github.com/Hgoing/Liquor/releases/latest).
 2. Unzip and move `Liquor.app` to `/Applications` (or `~/Applications`).
 3. If macOS Gatekeeper warns on an ad-hoc signed open-source build:
    ```sh

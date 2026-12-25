@@ -174,8 +174,7 @@ final class PC: ObservableObject {
         optIsAlt = regValue(reg, key: mac, name: "LeftOptionIsAlt") != "n"
         singleGamepad = hidrawDisabled(in: sysReg)
         profiles = loadProfiles()
-        let wl = (try? String(contentsOfFile: "\(bottle)/winetricks.log", encoding: .utf8)) ?? ""
-        installed = Set(wl.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+        installed = detectInstalledVerbs(prefix: bottle)
         snapshots = snaps.list()
         freeGB = freeDiskGB()
         scanApps()
@@ -808,27 +807,68 @@ final class PC: ObservableObject {
     }
 
     func installVerbs(_ verbs: [String]) {
-        guard !verbs.isEmpty else { return }
+        var dedup: [String] = []
+        for v in verbs where !dedup.contains(v) { dedup.append(v) }
+        let uniqueVerbs = dedup
+        guard !uniqueVerbs.isEmpty else { return }
         guard let wt = winetricksBin else { say("✗ winetricks 미설치: 터미널에서 'brew install winetricks' 실행 필요"); return }
-        let bad = verbs.filter { $0.range(of: #"^[A-Za-z0-9_=.-]+$"#, options: .regularExpression) == nil }
+        let bad = uniqueVerbs.filter { $0.range(of: #"^[A-Za-z0-9_=.-]+$"#, options: .regularExpression) == nil }
         guard bad.isEmpty else { say("✗ 유효하지 않은 항목: \(bad.joined(separator: " "))"); return }
         let prefix = bottle, snap = snaps
-        job("패치 설치: \(verbs.joined(separator: ", "))") {
+        job("패치 설치: \(uniqueVerbs.joined(separator: ", "))") {
             if freeDiskGB() > 5, FileManager.default.fileExists(atPath: "\(prefix)/drive_c") {
-                let tag = "패치전-\(verbs.prefix(2).joined(separator: "+"))"
+                let tag = "패치전-\(uniqueVerbs.prefix(2).joined(separator: "+"))"
                 let saved = try snap.take(label: tag)
                 DispatchQueue.main.async { self.say("자동 스냅샷 저장: \(saved) (문제 시 스냅샷 탭에서 복구 가능)") }
             }
             try writeShims()
-            let r = sh(wt, ["-q"] + verbs,
-                       // download cache inside C: so installers run without a Mac-wide drive
-                       env: ["WINEPREFIX": prefix, "WINE": "\(shimDir)/wine", "WINESERVER": "\(shimDir)/wineserver",
-                             "W_CACHE": "\(prefix)/drive_c/windows/temp/winetricks-cache"],
-                       timeout: 3600) { line in
-                guard !line.contains("mvk-"), !line.hasPrefix("\t"), !line.hasPrefix("Executing") else { return }
-                DispatchQueue.main.async { self.say(line) }
+            try? FileManager.default.createDirectory(atPath: logDir, withIntermediateDirectories: true)
+            let wtLog = "\(logDir)/winetricks.log"
+            var logDump = "=== \(Date()) verbs: \(uniqueVerbs.joined(separator: " ")) ===\n"
+            var failed: [String] = []
+
+            for verb in uniqueVerbs {
+                if isNativeVCRuntimeInstalled(verb, prefix: prefix) {
+                    recordWinetricksVerb(verb, prefix: prefix)
+                    let msg = "✓ \(verb): 최신 Visual C++ 런타임이 이미 설치되어 있어 건너뜁니다."
+                    logDump += msg + "\n"
+                    DispatchQueue.main.async { self.say(msg) }
+                    continue
+                }
+                DispatchQueue.main.async {
+                    if self.busy != nil { self.busy = "패치 설치 중: \(verb)" }
+                }
+                let r = sh(wt, ["-q", verb],
+                           // download cache inside C: so installers run without a Mac-wide drive
+                           env: ["WINEPREFIX": prefix, "WINE": "\(shimDir)/wine", "WINESERVER": "\(shimDir)/wineserver",
+                                 "W_CACHE": "\(prefix)/drive_c/windows/temp/winetricks-cache"],
+                           timeout: 3600) { line in
+                    guard !line.contains("mvk-"), !line.hasPrefix("\t"), !line.hasPrefix("Executing") else { return }
+                    DispatchQueue.main.async { self.say(line) }
+                }
+                logDump += "--- \(verb) (exit \(r.code)) ---\n\(r.out)\n"
+                if r.ok {
+                    continue
+                } else if isWinetricksNewerVersionError(r.out) {
+                    recordWinetricksVerb(verb, prefix: prefix)
+                    let msg = "✓ \(verb): 더 최신 버전이 이미 설치되어 있습니다 (Windows 코드 0x666)"
+                    logDump += msg + "\n"
+                    DispatchQueue.main.async { self.say(msg) }
+                } else {
+                    failed.append("\(verb)(코드 \(r.code))")
+                }
             }
-            if !r.ok { throw LiquorError("winetricks 코드 \(r.code)") }
+
+            if let existing = try? String(contentsOfFile: wtLog, encoding: .utf8) {
+                let tail = existing.suffix(65536)
+                try? (String(tail) + "\n" + logDump).write(toFile: wtLog, atomically: true, encoding: .utf8)
+            } else {
+                try? logDump.write(toFile: wtLog, atomically: true, encoding: .utf8)
+            }
+
+            if !failed.isEmpty {
+                throw LiquorError("일부 패치 실패: \(failed.joined(separator: ", ")) (상세 기록: \(wtLog))")
+            }
         }
     }
 

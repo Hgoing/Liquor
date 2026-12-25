@@ -497,6 +497,21 @@ func selfTest() -> Never {
           && PEInspector.detectAntiCheat(exePath: dx9Exe) == .clear,
           "preflight: 게임 폴더 안티치트 사전 점검(EAC 오프라인 · PUBG 커널 불가 · 일반 정상)")
 
+    // Winetricks native VC++ detection & 0x666 (exit status 102) newer-version handling
+    let wtDir = "\(t)/wtpc"
+    try! fm.createDirectory(atPath: wtDir, withIntermediateDirectories: true)
+    try! "d3dx9\n".write(toFile: "\(wtDir)/winetricks.log", atomically: true, encoding: .utf8)
+    try! "\"InstallSource\"=\"C:\\\\ProgramData\\\\Package Cache\\\\{CE16724D}v14.52.37025\\\\packages\\\\vcRuntimeMinimum_amd64\\\\\"\n\"DisplayVersion\"=\"12.0.21005\"\n"
+        .write(toFile: "\(wtDir)/system.reg", atomically: true, encoding: .utf8)
+    let det = detectInstalledVerbs(prefix: wtDir)
+    check(det.contains("d3dx9") && det.contains("vcrun2022") && det.contains("vcrun2013") && !det.contains("vcrun2012")
+          && isNativeVCRuntimeInstalled("vcrun2022", prefix: wtDir) && !isNativeVCRuntimeInstalled("d3dx9", prefix: wtDir),
+          "winetricks: system.reg 네이티브 VC++(14.x/12.x) 설치 감지")
+    check(isWinetricksNewerVersionError("Note: command wine vc_redist.x86.exe /q returned status 102. Aborting.")
+          && isWinetricksNewerVersionError("Error 0x80070666: Cannot install a product when a newer version is installed.")
+          && !isWinetricksNewerVersionError("Note: command wine setup.exe returned status 1. Aborting."),
+          "winetricks: 0x666(status 102) 최신 버전 이미 설치됨 오류 판별")
+
     print(fails == 0 ? "selftest ok" : "selftest FAILED: \(fails)")
     exit(fails == 0 ? 0 : 1)
 }
