@@ -4,6 +4,9 @@ import Foundation
 func selfTest() -> Never {
     var fails = 0
     func check(_ ok: Bool, _ what: String) { print(ok ? "✓" : "✗", what); if !ok { fails += 1 } }
+    let savedLang = L10n.mode
+    L10n.mode = .ko
+    defer { L10n.mode = savedLang }
     let fm = FileManager.default
     let t = NSTemporaryDirectory() + "liquor-selftest-\(UUID().uuidString)"
     try! fm.createDirectory(atPath: t, withIntermediateDirectories: true)
@@ -523,6 +526,24 @@ func selfTest() -> Never {
           && isWinetricksNewerVersionError("Error 0x80070666: Cannot install a product when a newer version is installed.")
           && !isWinetricksNewerVersionError("Note: command wine setup.exe returned status 1. Aborting."),
           "winetricks: 0x666(status 102) 최신 버전 이미 설치됨 오류 판별")
+
+    // Bilingual localization (English mode) & semantic version comparison
+    L10n.mode = .en
+    let dEn = Diagnose.analyze(logText: "0024:err:module:import_dll Library VCRUNTIME140.dll not found", path: "/x/g.exe", siblingNames: [], currentLocale: nil, currentGraphics: "dxmt", nextGraphics: "dxvk")
+    let pfEn = PEInspector.preflight(for: dx12Exe, prefix: t, pcBackend: "auto", d3dmetalReady: false, pcDefaultLocale: "default", pcHideWine: false, pcNoIME: false, profile: nil)
+    check(dEn.summary.contains("Missing required DLL") && pfEn.gridBadge.text == "Needs DX12" && pfEn.routingReason.contains("DXMT"),
+          "l10n: English mode diagnostics & PE preflight labels")
+    L10n.mode = .ko
+
+    let verDir = "\(t)/engver"
+    try! fm.createDirectory(atPath: verDir, withIntermediateDirectories: true)
+    try! "Liquor Engine 1.0.0 (Wine version 10.0)\n".write(toFile: "\(verDir)/VERSION", atomically: true, encoding: .utf8)
+    check(EngineManager.installedEngineVersion(at: verDir) == "1.0.0"
+          && EngineManager.isVersion("1.2.0", newerThan: "1.1.2")
+          && EngineManager.isVersion("1.0.1", newerThan: "1.0.0")
+          && !EngineManager.isVersion("1.1.2", newerThan: "1.2.0")
+          && !EngineManager.isVersion("1.2.0", newerThan: "1.2.0"),
+          "version: engine VERSION 파싱 및 semantic version 비교")
 
     print(fails == 0 ? "selftest ok" : "selftest FAILED: \(fails)")
     exit(fails == 0 ? 0 : 1)

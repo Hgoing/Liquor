@@ -38,7 +38,15 @@ let logDir = "\(support)/logs"
 var pinsFile: String { pcName == firstPCName ? "\(support)/pins.json" : "\(support)/pins-\(pcName).json" }
 /// Computer settings ([EnvironmentVariables]); the first computer keeps its original file name.
 var confFile: String { confPath(prefix: bottle) }
-let winetricksBin = ["/opt/homebrew/bin/winetricks", "/usr/local/bin/winetricks"].first { FileManager.default.isExecutableFile(atPath: $0) }
+/// Checks Liquor's managed bin dir first, then Homebrew paths (no Homebrew required once auto-fetched).
+func findWinetricksBin() -> String? {
+    ["\(shimDir)/winetricks", "/opt/homebrew/bin/winetricks", "/usr/local/bin/winetricks"]
+        .first { FileManager.default.isExecutableFile(atPath: $0) }
+}
+var cabextractBin: String? {
+    ["\(shimDir)/cabextract", "/opt/homebrew/bin/cabextract", "/usr/local/bin/cabextract"]
+        .first { FileManager.default.isExecutableFile(atPath: $0) }
+}
 
 struct LiquorError: Error, CustomStringConvertible {
     let description: String
@@ -302,8 +310,8 @@ enum Conf {
 
     static func validate(_ vars: [String: String]) throws {
         for (k, v) in vars {
-            if k.isEmpty || k.contains(where: { "\"\r\n= ".contains($0) }) { throw LiquorError("유효하지 않은 환경 변수 이름입니다: \(k)") }
-            if v.contains(where: { "\"\r\n".contains($0) }) { throw LiquorError("환경 변수 값에 따옴표 또는 줄바꿈을 포함할 수 없습니다: \(k)") }
+            if k.isEmpty || k.contains(where: { "\"\r\n= ".contains($0) }) { throw LiquorError(L("Invalid environment variable name: \(k)", "유효하지 않은 환경 변수 이름입니다: \(k)")) }
+            if v.contains(where: { "\"\r\n".contains($0) }) { throw LiquorError(L("Value cannot contain quotes or newlines: \(k)", "환경 변수 값에 따옴표 또는 줄바꿈을 포함할 수 없습니다: \(k)")) }
         }
     }
 
@@ -966,7 +974,7 @@ func warmServer(prefix: String = bottle) {
 func applyWinLook(prefix: String = bottle) throws {
     let dir = "\(prefix)/drive_c/windows/resources/themes/liquor"
     guard let src = Bundle.main.path(forResource: "liquor", ofType: "msstyles"),
-          FileManager.default.fileExists(atPath: src) else { throw LiquorError("앱 번들에 테마 파일(liquor.msstyles)이 없습니다.") }
+          FileManager.default.fileExists(atPath: src) else { throw LiquorError(L("Theme file (liquor.msstyles) missing from app bundle.", "앱 번들에 테마 파일(liquor.msstyles)이 없습니다.")) }
     try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     try? FileManager.default.removeItem(atPath: "\(dir)/liquor.msstyles")
     try FileManager.default.copyItem(atPath: src, toPath: "\(dir)/liquor.msstyles")
@@ -983,8 +991,8 @@ func importReg(_ body: String, prefix: String = bottle) throws {
     data.append(text.data(using: .utf16LittleEndian)!)
     try data.write(to: URL(fileURLWithPath: f))
     let r = sh(wineExe, ["regedit", "/S", wf], env: ["WINEPREFIX": prefix], timeout: 120)
-    if !r.ok { throw LiquorError("레지스트리 쓰기 실패 (코드 \(r.code))") }
-    if !stopBottle(prefix: prefix) { throw LiquorError("레지스트리 저장을 위한 종료 시간 초과") } // flush user.reg
+    if !r.ok { throw LiquorError(L("Registry write failed (exit \(r.code)).", "레지스트리 쓰기 실패 (코드 \(r.code))")) }
+    if !stopBottle(prefix: prefix) { throw LiquorError(L("Timed out stopping PC to flush registry.", "레지스트리 저장을 위한 종료 시간 초과")) } // flush user.reg
 }
 
 /// Value of `"name"="..."` inside one registry key block of user.reg.

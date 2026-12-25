@@ -51,12 +51,12 @@ struct AppPreflight: Equatable {
     /// Short compact pill shown on the program icon grid.
     var gridBadge: (text: String, isWarning: Bool) {
         switch antiCheat {
-        case .unsupportedKernel: return ("커널 AC", true)
-        case .strictDRM: return ("DRM 주의", true)
-        case .offlineOnly: return ("오프라인", true)
+        case .unsupportedKernel: return (L("Kernel AC", "커널 AC"), true)
+        case .strictDRM: return (L("DRM Warn", "DRM 주의"), true)
+        case .offlineOnly: return (L("Offline", "오프라인"), true)
         case .clear: break
         }
-        if needsD3DMetalWarning { return ("DX12 필요", true) }
+        if needsD3DMetalWarning { return (L("Needs DX12", "DX12 필요"), true) }
         switch resolvedBackend {
         case "d3dmetal": return ("D3DMetal", false)
         case "dxmt": return ("DXMT", false)
@@ -278,7 +278,7 @@ enum PEInspector {
             ("xigncode", "XignCode3"),
             ("xhunter1", "XignCode3"),
             ("randgrid", "RICOCHET Anti-Cheat"),
-            ("mhyprot", "miHoYo 커널 안티치트"),
+            ("mhyprot", "miHoYo Kernel Anti-Cheat"),
             ("hoyokprotect", "HoYoKProtect"),
             ("sguard64", "ACE (Anti-Cheat Expert)"),
             ("anticheatexpert", "ACE (Anti-Cheat Expert)"),
@@ -325,50 +325,50 @@ enum PEInspector {
 
         if let customG = profile?.graphics, !customG.isEmpty {
             chosen = customG
-            reason = "사용자 개별 지정"
+            reason = L("Per-app override", "사용자 개별 지정")
         } else if pcBackend != "auto" {
             chosen = pcBackend
-            reason = "PC 고정 백엔드"
+            reason = L("Fixed PC backend", "PC 고정 백엔드")
         } else if let pe {
             isAuto = true
             if pe.importsD3D12 && !pe.is32Bit && !dx11Arg {
                 if d3dmetalReady {
                     chosen = "d3dmetal"
-                    reason = "PE 임포트(d3d12.dll) → D3DMetal 자동 라우팅"
+                    reason = L("PE import (d3d12.dll) → D3DMetal auto-routing", "PE 임포트(d3d12.dll) → D3DMetal 자동 라우팅")
                 } else {
                     chosen = "dxmt"
-                    reason = "d3d12.dll 감지됨 · D3DMetal 미설치로 DXMT 폴백"
+                    reason = L("d3d12.dll detected · D3DMetal not installed, falling back to DXMT", "d3d12.dll 감지됨 · D3DMetal 미설치로 DXMT 폴백")
                     needsD3DM = true
                 }
             } else if pe.importsD3D11 || pe.importsD3D12 {
                 chosen = "dxmt"
                 if pe.importsD3D12 && pe.is32Bit {
-                    reason = "32비트 보호 → DXMT 자동 라우팅"
+                    reason = L("32-bit guard → DXMT auto-routing", "32비트 보호 → DXMT 자동 라우팅")
                 } else if pe.importsD3D12 && dx11Arg {
-                    reason = "-dx11 옵션 적용 → DXMT 자동 라우팅"
+                    reason = L("-dx11 flag honored → DXMT auto-routing", "-dx11 옵션 적용 → DXMT 자동 라우팅")
                 } else {
-                    reason = "PE 임포트(DX10/11) → DXMT 자동 라우팅"
+                    reason = L("PE import (DX10/11) → DXMT auto-routing", "PE 임포트(DX10/11) → DXMT 자동 라우팅")
                 }
             } else if pe.importsD3D9 {
                 chosen = "wined3d"
-                reason = "PE 임포트(d3d9.dll) → WineD3D 자동 라우팅"
+                reason = L("PE import (d3d9.dll) → WineD3D auto-routing", "PE 임포트(d3d9.dll) → WineD3D 자동 라우팅")
             } else if pe.is32Bit {
                 chosen = "dxmt"
-                reason = "32비트 실행 파일 → DXMT 자동 라우팅"
+                reason = L("32-bit executable → DXMT auto-routing", "32비트 실행 파일 → DXMT 자동 라우팅")
             } else {
                 chosen = d3dmetalReady ? "d3dmetal" : "dxmt"
-                reason = d3dmetalReady ? "자동 기본값 (D3DMetal)" : "자동 기본값 (DXMT)"
+                reason = d3dmetalReady ? L("Auto default (D3DMetal)", "자동 기본값 (D3DMetal)") : L("Auto default (DXMT)", "자동 기본값 (DXMT)")
             }
         } else {
             isAuto = true
             chosen = d3dmetalReady ? "d3dmetal" : "dxmt"
-            reason = "실행 시 엔진이 PE 임포트를 자동 분석"
+            reason = L("Engine inspects PE imports automatically at launch", "실행 시 엔진이 PE 임포트를 자동 분석")
         }
 
         if chosen == "d3dmetal" && !d3dmetalReady {
             chosen = "dxmt"
             needsD3DM = true
-            reason = "D3DMetal 미설치 → DXMT 자동 폴백"
+            reason = L("D3DMetal not installed → automatic DXMT fallback", "D3DMetal 미설치 → DXMT 자동 폴백")
         }
 
         let autoCEF = (pe?.importsCEF == true) && (profile?.args?.isEmpty ?? true)
@@ -377,15 +377,15 @@ enum PEInspector {
         let effLocale: String
         if let loc = profile?.locale, !loc.isEmpty {
             autoJP = false
-            effLocale = "개별 지정 (\(loc))"
+            effLocale = L("Override (\(loc))", "개별 지정 (\(loc))")
         } else if let rp = resolvedPath,
                   (pcDefaultLocale == "default" || pcDefaultLocale == "ko_KR.UTF-8"),
                   Diagnose.shouldAutoJapaneseLocale(rp) {
             autoJP = true
-            effLocale = "자동 일본어 (ja_JP.UTF-8 · CP932)"
+            effLocale = L("Auto Japanese (ja_JP.UTF-8 · CP932)", "자동 일본어 (ja_JP.UTF-8 · CP932)")
         } else {
             autoJP = false
-            effLocale = pcDefaultLocale == "default" ? "기본 (한국어)" : pcDefaultLocale
+            effLocale = pcDefaultLocale == "default" ? L("System Default", "기본 (macOS 설정)") : pcDefaultLocale
         }
 
         return AppPreflight(

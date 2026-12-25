@@ -23,16 +23,18 @@ struct SteamAntiCheatHit: Equatable {
     var summary: String {
         let ac = antiCheats.joined(separator: " · ")
         if let g = gameName, !g.isEmpty {
-            return "\(g): 커널 안티치트(\(ac))로 인해 실행 불가"
+            return L("\(g): blocked by kernel anti-cheat (\(ac))", "\(g): 커널 안티치트(\(ac))로 인해 실행 불가")
         }
-        return "Steam 게임에서 커널 안티치트(\(ac)) 감지됨"
+        return L("Kernel anti-cheat detected in Steam game (\(ac))", "Steam 게임에서 커널 안티치트(\(ac)) 감지됨")
     }
 
     var diagnosis: Diagnosis {
         let offlineCapable = !antiCheats.isEmpty && antiCheats.allSatisfy { $0 == "Easy Anti-Cheat" || $0 == "BattlEye" }
         let detail = offlineCapable
-            ? "온라인 멀티플레이는 Windows 커널 드라이버가 필요해 macOS(Wine)에서 지원되지 않습니다. 싱글·오프라인 모드를 지원하는 경우 Steam 시작 옵션에 -noeac 또는 -nobattleye를 추가하거나 안티치트 없는 본체 실행 파일을 직접 실행하십시오."
-            : "Windows Ring-0 커널 드라이버가 필요해 macOS(Wine) 환경에서는 실행할 수 없습니다. 클라우드 게이밍(GeForce NOW 등) 또는 원격 Windows PC가 필요합니다."
+            ? L("Online multiplayer requires a Windows kernel driver and cannot run under Wine on macOS. For single-player/offline modes, add -noeac or -nobattleye in Steam launch options or launch the non-anti-cheat binary directly.",
+                "온라인 멀티플레이는 Windows 커널 드라이버가 필요해 macOS(Wine)에서 지원되지 않습니다. 싱글·오프라인 모드를 지원하는 경우 Steam 시작 옵션에 -noeac 또는 -nobattleye를 추가하거나 안티치트 없는 본체 실행 파일을 직접 실행하십시오.")
+            : L("Requires a Windows Ring-0 kernel driver and cannot run under Wine on macOS. Use cloud gaming (e.g., GeForce NOW) or a remote Windows PC.",
+                "Windows Ring-0 커널 드라이버가 필요해 macOS(Wine) 환경에서는 실행할 수 없습니다. 클라우드 게이밍(GeForce NOW 등) 또는 원격 Windows PC가 필요합니다.")
         return Diagnosis(summary: summary, detail: detail, action: .infoOnly)
     }
 }
@@ -207,21 +209,24 @@ enum Diagnose {
             if lowLog.contains(ac.needle) || siblings.contains(where: { $0.contains(ac.needle) }) || pathLow.contains(ac.needle) {
                 if !isStrictOnlineOnly && ac.name == "Easy Anti-Cheat" {
                     return Diagnosis(
-                        summary: "커널 안티치트(Easy Anti-Cheat) 감지됨",
-                        detail: "온라인 매칭은 macOS(Wine)에서 지원되지 않습니다. 싱글·오프라인 모드를 지원하는 경우 -noeac 옵션으로 실행할 수 있습니다.",
-                        action: .setArgs("-noeac", label: "오프라인 옵션으로 다시 실행 (-noeac)")
+                        summary: L("Kernel anti-cheat detected (Easy Anti-Cheat)", "커널 안티치트(Easy Anti-Cheat) 감지됨"),
+                        detail: L("Online matchmaking is unsupported under Wine on macOS. Titles with offline/single-player support may run with -noeac.",
+                                  "온라인 매칭은 macOS(Wine)에서 지원되지 않습니다. 싱글·오프라인 모드를 지원하는 경우 -noeac 옵션으로 실행할 수 있습니다."),
+                        action: .setArgs("-noeac", label: L("Relaunch offline (-noeac)", "오프라인 옵션으로 다시 실행 (-noeac)"))
                     )
                 }
                 if !isStrictOnlineOnly && ac.name == "BattlEye" {
                     return Diagnosis(
-                        summary: "커널 안티치트(BattlEye) 감지됨",
-                        detail: "온라인 매칭은 macOS(Wine)에서 지원되지 않습니다. 싱글·오프라인 모드를 지원하는 경우 -nobattleye 옵션으로 실행할 수 있습니다.",
-                        action: .setArgs("-nobattleye", label: "오프라인 옵션으로 다시 실행 (-nobattleye)")
+                        summary: L("Kernel anti-cheat detected (BattlEye)", "커널 안티치트(BattlEye) 감지됨"),
+                        detail: L("Online matchmaking is unsupported under Wine on macOS. Titles with offline/single-player support may run with -nobattleye.",
+                                  "온라인 매칭은 macOS(Wine)에서 지원되지 않습니다. 싱글·오프라인 모드를 지원하는 경우 -nobattleye 옵션으로 실행할 수 있습니다."),
+                        action: .setArgs("-nobattleye", label: L("Relaunch offline (-nobattleye)", "오프라인 옵션으로 다시 실행 (-nobattleye)"))
                     )
                 }
                 return Diagnosis(
-                    summary: "커널 안티치트/보안 모듈(\(ac.name)) 감지됨",
-                    detail: "Windows 커널 드라이버가 필요해 macOS(Wine) 환경에서는 실행할 수 없습니다.",
+                    summary: L("Kernel anti-cheat / security driver detected (\(ac.name))", "커널 안티치트/보안 모듈(\(ac.name)) 감지됨"),
+                    detail: L("Requires a Windows kernel driver and cannot run under Wine on macOS.",
+                              "Windows 커널 드라이버가 필요해 macOS(Wine) 환경에서는 실행할 수 없습니다."),
                     action: .infoOnly
                 )
             }
@@ -231,9 +236,10 @@ enum Diagnose {
         let wineDetectHints = ["wine is not supported", "cannot run under wine", "not supported on wine", "running under wine", "wine_get_version"]
         if wineDetectHints.contains(where: { lowLog.contains($0) }) {
             return Diagnosis(
-                summary: "Wine 환경 감지로 인해 실행 거부됨",
-                detail: "Wine 환경 숨김(WINPC_HIDE_WINE)을 활성화하면 일부 런처·유저모드 안티탬퍼 검사를 통과할 수 있습니다.",
-                action: .setHideWine(true, label: "Wine 환경 숨김으로 다시 실행")
+                summary: L("Application refused to run after detecting Wine", "Wine 환경 감지로 인해 실행 거부됨"),
+                detail: L("Enabling Hide Wine Environment (WINPC_HIDE_WINE) can bypass some user-mode launcher and anti-tamper checks.",
+                          "Wine 환경 숨김(WINPC_HIDE_WINE)을 활성화하면 일부 런처·유저모드 안티탬퍼 검사를 통과할 수 있습니다."),
+                action: .setHideWine(true, label: L("Relaunch with Hide Wine", "Wine 환경 숨김으로 다시 실행"))
             )
         }
 
@@ -241,8 +247,9 @@ enum Diagnose {
         for drm in strictDRMs {
             if lowLog.contains(drm.needle) || siblings.contains(where: { $0.contains(drm.needle) }) || pathLow.contains(drm.needle) {
                 return Diagnosis(
-                    summary: "보호 DRM(\(drm.name))으로 인해 실행 차단됨",
-                    detail: "전용 DRM 패키지는 인증에 실패할 수 있습니다. Steam 또는 무DRM 버전 사용을 권장합니다.",
+                    summary: L("Blocked by strict DRM (\(drm.name))", "보호 DRM(\(drm.name))으로 인해 실행 차단됨"),
+                    detail: L("Proprietary DRM packages often fail activation under Wine. Use a Steam or DRM-free release if available.",
+                              "전용 DRM 패키지는 인증에 실패할 수 있습니다. Steam 또는 무DRM 버전 사용을 권장합니다."),
                     action: .infoOnly
                 )
             }
@@ -264,15 +271,16 @@ enum Diagnose {
             }
             if !verbs.isEmpty {
                 return Diagnosis(
-                    summary: "필수 DLL 누락: \(dlls.prefix(3).joined(separator: ", "))",
-                    detail: "\(notes.joined(separator: ", ")) 설치가 필요합니다.",
-                    action: .installVerbs(verbs, label: "필수 패치 설치 (\(verbs.joined(separator: ", ")))")
+                    summary: L("Missing required DLL: \(dlls.prefix(3).joined(separator: ", "))", "필수 DLL 누락: \(dlls.prefix(3).joined(separator: ", "))"),
+                    detail: L("Install: \(notes.joined(separator: ", ")).", "\(notes.joined(separator: ", ")) 설치가 필요합니다."),
+                    action: .installVerbs(verbs, label: L("Install required patches (\(verbs.joined(separator: ", ")))", "필수 패치 설치 (\(verbs.joined(separator: ", ")))"))
                 )
             }
             return Diagnosis(
-                summary: "DLL 로드 실패: \(dlls.prefix(3).joined(separator: ", "))",
-                detail: "프로그램 폴더의 일부 파일이 누락되었거나 추가 런타임이 필요합니다.",
-                action: .setGraphics(nextGraphics, label: "\(nextGraphics.uppercased())(으)로 다시 실행")
+                summary: L("Failed to load DLL: \(dlls.prefix(3).joined(separator: ", "))", "DLL 로드 실패: \(dlls.prefix(3).joined(separator: ", "))"),
+                detail: L("A file may be missing from the application folder or an additional runtime is required.",
+                          "프로그램 폴더의 일부 파일이 누락되었거나 추가 런타임이 필요합니다."),
+                action: .setGraphics(nextGraphics, label: L("Relaunch with \(nextGraphics.uppercased())", "\(nextGraphics.uppercased())(으)로 다시 실행"))
             )
         }
 
@@ -280,9 +288,10 @@ enum Diagnose {
         let codecHints = ["err:quartz:", "err:mfplat:", "err:wmvcore:", "clsid_filtergraph", "directshow", "mfstartup", "gstreamer"]
         if codecHints.contains(where: { lowLog.contains($0) }) {
             return Diagnosis(
-                summary: "동영상 코덱(DirectShow/Media Foundation) 오류",
-                detail: "오프닝 및 컷신 재생에 필요한 코덱 설치를 권장합니다.",
-                action: .installVerbs(["directshow", "lavfilters", "mf"], label: "동영상 코덱 설치 (DirectShow·LAV·MF)")
+                summary: L("Video codec error (DirectShow / Media Foundation)", "동영상 코덱(DirectShow/Media Foundation) 오류"),
+                detail: L("Installing DirectShow, LAV Filters, and Media Foundation codecs usually resolves opening/cutscene crashes.",
+                          "오프닝 및 컷신 재생에 필요한 코덱 설치를 권장합니다."),
+                action: .installVerbs(["directshow", "lavfilters", "mf"], label: L("Install video codecs (DirectShow·LAV·MF)", "동영상 코덱 설치 (DirectShow·LAV·MF)"))
             )
         }
 
@@ -292,9 +301,10 @@ enum Diagnose {
             || pathLow.hasSuffix("/nw.exe") || pathLow.hasSuffix("/electron.exe")
         if chromiumLog.contains(where: { lowLog.contains($0) }) || (isChromiumApp && (lowLog.contains("sandbox") || lowLog.contains("0x80000003"))) {
             return Diagnosis(
-                summary: "Chromium/NW.js 샌드박스·GPU 충돌",
-                detail: "런처 및 RPG Maker MV/MZ 게임은 안전 옵션을 추가하면 정상 실행되는 경우가 많습니다.",
-                action: .setArgs("--no-sandbox --in-process-gpu --disable-gpu", label: "안전 옵션으로 다시 실행")
+                summary: L("Chromium/NW.js sandbox or GPU crash", "Chromium/NW.js 샌드박스·GPU 충돌"),
+                detail: L("Launchers and RPG Maker MV/MZ games typically start normally with safe sandbox flags.",
+                          "런처 및 RPG Maker MV/MZ 게임은 안전 옵션을 추가하면 정상 실행되는 경우가 많습니다."),
+                action: .setArgs("--no-sandbox --in-process-gpu --disable-gpu", label: L("Relaunch with safe flags", "안전 옵션으로 다시 실행"))
             )
         }
 
@@ -302,9 +312,10 @@ enum Diagnose {
         let dx12Hints = ["directx 12 is not supported", "dx12 is not supported", "failed to create d3d12", "d3d12createdevice"]
         if currentGraphics != "d3dmetal" && dx12Hints.contains(where: { lowLog.contains($0) }) {
             return Diagnosis(
-                summary: "DirectX 12(D3DMetal) 필요",
-                detail: "현재 \(currentGraphics.uppercased()) 백엔드는 DirectX 12를 지원하지 않습니다. D3DMetal로 전환하십시오.",
-                action: .setGraphics("d3dmetal", label: "D3DMetal(DX12)로 다시 실행")
+                summary: L("DirectX 12 (D3DMetal) required", "DirectX 12(D3DMetal) 필요"),
+                detail: L("\(currentGraphics.uppercased()) does not support DirectX 12. Switch to D3DMetal (requires Apple GPTK).",
+                          "현재 \(currentGraphics.uppercased()) 백엔드는 DirectX 12를 지원하지 않습니다. D3DMetal로 전환하십시오."),
+                action: .setGraphics("d3dmetal", label: L("Relaunch with D3DMetal (DX12)", "D3DMetal(DX12)로 다시 실행"))
             )
         }
 
@@ -312,8 +323,9 @@ enum Diagnose {
         let steamHints = ["steam must be running", "unable to initialize steam", "steamapi_init() failed", "steam is not running"]
         if steamHints.contains(where: { lowLog.contains($0) }) {
             return Diagnosis(
-                summary: "Steam 실행 필요",
-                detail: "Steam을 먼저 실행하고 로그인한 뒤 Steam 라이브러리에서 실행하십시오.",
+                summary: L("Steam client must be running", "Steam 실행 필요"),
+                detail: L("Start Steam, sign in, and launch this game from your Steam library.",
+                          "Steam을 먼저 실행하고 로그인한 뒤 Steam 라이브러리에서 실행하십시오."),
                 action: .infoOnly
             )
         }
@@ -321,36 +333,40 @@ enum Diagnose {
         // 5d. 0xc000007b invalid image format (32/64-bit runtime DLL mismatch)
         if lowLog.contains("c000007b") || lowLog.contains("status_invalid_image_format") {
             return Diagnosis(
-                summary: "32/64비트 런타임 DLL 불일치(0xc000007b)",
-                detail: "Visual C++ 2015–2022 런타임 설치가 필요합니다.",
-                action: .installVerbs(["vcrun2022"], label: "Visual C++ 2015–2022 설치")
+                summary: L("32/64-bit runtime DLL mismatch (0xc000007b)", "32/64비트 런타임 DLL 불일치(0xc000007b)"),
+                detail: L("Installing Visual C++ 2015–2022 usually resolves this error.",
+                          "Visual C++ 2015–2022 런타임 설치가 필요합니다."),
+                action: .installVerbs(["vcrun2022"], label: L("Install Visual C++ 2015–2022", "Visual C++ 2015–2022 설치"))
             )
         }
 
         // 5e. XAudio / XACT sound crash
         if lowLog.contains("err:xaudio") || lowLog.contains("err:xact") {
             return Diagnosis(
-                summary: "XAudio / XACT 오디오 오류",
-                detail: "XAudio/XACT 패치를 설치하면 오디오 오류 및 크래시가 해결될 수 있습니다.",
-                action: .installVerbs(["xact"], label: "XAudio / XACT 설치")
+                summary: L("XAudio / XACT audio error", "XAudio / XACT 오디오 오류"),
+                detail: L("Installing the XAudio / XACT patch may resolve audio crashes.",
+                          "XAudio/XACT 패치를 설치하면 오디오 오류 및 크래시가 해결될 수 있습니다."),
+                action: .installVerbs(["xact"], label: L("Install XAudio / XACT", "XAudio / XACT 설치"))
             )
         }
 
         // 5f. .NET Framework missing / CLR crash
         if lowLog.contains("install .net") || lowLog.contains("err:mscoree") || lowLog.contains("clr.dll") {
             return Diagnosis(
-                summary: ".NET Framework 런타임 필요",
-                detail: ".NET Framework 4.8 설치가 필요합니다(설치에 10분 이상 소요).",
-                action: .installVerbs(["dotnet48"], label: ".NET Framework 4.8 설치")
+                summary: L(".NET Framework runtime required", ".NET Framework 런타임 필요"),
+                detail: L("Installing .NET Framework 4.8 is required (takes 10+ minutes).",
+                          ".NET Framework 4.8 설치가 필요합니다(설치에 10분 이상 소요)."),
+                action: .installVerbs(["dotnet48"], label: L("Install .NET Framework 4.8", ".NET Framework 4.8 설치"))
             )
         }
 
         // 5g. OpenGL context error -> WineD3D
         if currentGraphics != "wined3d" && (lowLog.contains("wglcreatecontext") || lowLog.contains("choosepixelformat")) {
             return Diagnosis(
-                summary: "OpenGL 화면 초기화 오류",
-                detail: "호환성 우선 백엔드(WineD3D)로 전환해 다시 시도할 수 있습니다.",
-                action: .setGraphics("wined3d", label: "WineD3D로 다시 실행")
+                summary: L("OpenGL context initialization error", "OpenGL 화면 초기화 오류"),
+                detail: L("Switching to WineD3D (compatibility backend) may resolve OpenGL initialization errors.",
+                          "호환성 우선 백엔드(WineD3D)로 전환해 다시 시도할 수 있습니다."),
+                action: .setGraphics("wined3d", label: L("Relaunch with WineD3D", "WineD3D로 다시 실행"))
             )
         }
 
@@ -361,17 +377,19 @@ enum Diagnose {
         }) || jpEngineHints.contains(where: { pathLow.contains($0) })
         if !isAlreadyJP && isJPGame {
             return Diagnosis(
-                summary: "일본어 로케일(Shift-JIS) 필요",
-                detail: "한국어 로케일에서는 일본어 경로·문자열을 해석하지 못해 즉시 종료될 수 있습니다.",
-                action: .setLocale("ja_JP.UTF-8", label: "일본어 로케일로 다시 실행")
+                summary: L("Japanese locale (Shift-JIS / CP932) required", "일본어 로케일(Shift-JIS) 필요"),
+                detail: L("Non-Japanese locales can cause immediate exit when reading Shift-JIS file paths or text.",
+                          "한국어 로케일에서는 일본어 경로·문자열을 해석하지 못해 즉시 종료될 수 있습니다."),
+                action: .setLocale("ja_JP.UTF-8", label: L("Relaunch with Japanese locale", "일본어 로케일로 다시 실행"))
             )
         }
 
         // 7. Default fallback: try next graphics backend
         return Diagnosis(
-            summary: "\((path as NSString).lastPathComponent) 비정상 종료",
-            detail: "현재 그래픽 백엔드(\(currentGraphics.uppercased()))와의 호환성 문제일 수 있습니다.",
-            action: .setGraphics(nextGraphics, label: "\(nextGraphics.uppercased())(으)로 다시 실행")
+            summary: L("\((path as NSString).lastPathComponent) exited unexpectedly", "\((path as NSString).lastPathComponent) 비정상 종료"),
+            detail: L("May be incompatible with the current graphics backend (\(currentGraphics.uppercased())).",
+                      "현재 그래픽 백엔드(\(currentGraphics.uppercased()))와의 호환성 문제일 수 있습니다."),
+            action: .setGraphics(nextGraphics, label: L("Relaunch with \(nextGraphics.uppercased())", "\(nextGraphics.uppercased())(으)로 다시 실행"))
         )
     }
 

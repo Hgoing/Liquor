@@ -1,5 +1,7 @@
 #!/bin/sh
 # Build Liquor.app into ~/Applications (or OUT_APP=... ./build.sh)
+# Optional Developer ID signing & notarization:
+#   SIGN_IDENTITY="Developer ID Application: ..." NOTARY_PROFILE="liquor-notary" ./build.sh
 set -e
 cd "$(dirname "$0")"
 APP="${OUT_APP:-$HOME/Applications/Liquor.app}"
@@ -14,8 +16,8 @@ cat > "$APP/Contents/Info.plist" <<PL
 <key>CFBundleIdentifier</key><string>io.github.hgoing.liquor</string>
 <key>CFBundleExecutable</key><string>Liquor</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.1.2</string>
-<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleShortVersionString</key><string>1.2.0</string>
+<key>CFBundleVersion</key><string>6</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -27,5 +29,17 @@ if command -v zig >/dev/null 2>&1; then
 fi
 [ -f Resources/liquor.msstyles ] && cp Resources/liquor.msstyles "$APP/Contents/Resources/liquor.msstyles"
 [ -f AppIcon.icns ] && cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-codesign -s - --force "$APP" >/dev/null 2>&1
+
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+  codesign --force --deep --timestamp --options runtime --sign "$SIGN_IDENTITY" "$APP"
+  if [ -n "${NOTARY_PROFILE:-}" ]; then
+    NOTARY_ZIP="/tmp/liquor-notarize-$$.zip"
+    ditto -c -k --sequesterRsrc --keepParent "$APP" "$NOTARY_ZIP"
+    xcrun notarytool submit "$NOTARY_ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun stapler staple "$APP"
+    rm -f "$NOTARY_ZIP"
+  fi
+else
+  codesign -s - --force "$APP" >/dev/null 2>&1
+fi
 echo "built $APP"
