@@ -15,7 +15,7 @@ jobs:
 
       - name: Verify zero proprietary Apple GPTK binaries in repo
         run: |
-          if find . -iname "*D3DMetal*" -o -iname "*libd3dshared*" | grep -q .; then
+          if find . -not -path './.git/*' \( -name "D3DMetal.framework" -o -iname "*libd3dshared*" -o -iname "d3d12.dll" -o \( -iname "*D3DMetal*" -not -name "*.patch" -not -name "*.md" -not -name "*.swift" -not -name "*.c" -not -name "*.h" \) \) | grep -q .; then
             echo "ERROR: Proprietary Apple GPTK binaries must never be committed."
             exit 1
           fi

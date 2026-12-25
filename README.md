@@ -71,7 +71,7 @@ To run the built-in self-test suite:
 Because Apple's Game Porting Toolkit EULA prohibits binary redistribution, Liquor does **not** include `D3DMetal.framework`.
 
 1. Download the official **Game Porting Toolkit** `.dmg` from [Apple Developer](https://developer.apple.com/download/all/).
-2. Open Liquor → **그래픽 (Graphics)** tab → click **Apple GPTK (D3DMetal) DMG 가져오기**.
+2. Open Liquor → **Graphics** tab → click **Import Apple GPTK (D3DMetal) DMG**.
 3. Select the downloaded `.dmg` (or extracted folder). Liquor validates and copies `D3DMetal.framework`, `libd3dshared.dylib`, and the Wine D3D12 bridge into your local `LiquorEngine`.
 
 ---
