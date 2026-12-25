@@ -257,7 +257,6 @@ final class PC: ObservableObject {
                      "drive_c/users/crossover/AppData/Roaming/Microsoft/Windows/Start Menu/Programs",
                      "drive_c/users/crossover/Desktop"].map { "\(bottle)/\($0)" }
         var seen = Set<String>(), items: [AppItem] = []
-        let skip = ["uninstall", "제거", "readme", "help", "manual", "website", "웹사이트"]
         for r in roots {
             guard let en = fm.enumerator(atPath: r) else { continue }
             // shortcuts (.lnk, app .url like Steam games) everywhere; direct .exe on Desktop too
@@ -268,8 +267,10 @@ final class PC: ObservableObject {
                 let isDesktopExe = r.hasSuffix("Desktop") && low.hasSuffix(".exe")
                 let isAppURL = low.hasSuffix(".url") && parseURLShortcut(full).map(isAppURLShortcut) == true
                 guard isLnk || isDesktopExe || isAppURL else { continue }
+                let targetExe = isLnk ? PC.exeName(full) : (isDesktopExe ? (f as NSString).lastPathComponent : nil)
+                if isClutterAppShortcut(relativePath: f, targetExe: targetExe) { continue }
                 let name = ((f as NSString).lastPathComponent as NSString).deletingPathExtension
-                if skip.contains(where: { name.lowercased().contains($0) }) || !seen.insert(name.lowercased()).inserted { continue }
+                if !seen.insert(name.lowercased()).inserted { continue }
                 items.append(AppItem(id: full, name: name, path: full, pinned: false))
             }
         }

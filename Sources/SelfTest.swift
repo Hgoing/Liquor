@@ -593,6 +593,14 @@ func selfTest() -> Never {
           && serverShimBody.contains("DYLD_FALLBACK_LIBRARY_PATH='\(runtime)/lib:/usr/lib'"),
           "shims: macOS SIP 대비 DYLD_FALLBACK_LIBRARY_PATH·WINEDLLPATH·공백 경로 재주입")
 
+    // Runtime/codec Start Menu utility shortcuts (e.g. LAV Filters -> rundll32.exe) must be hidden from the app grid
+    check(isClutterAppShortcut(relativePath: "LAV Filters/LAV Audio Configuration.lnk", targetExe: "rundll32.exe")
+          && isClutterAppShortcut(relativePath: "SomeApp/Settings.lnk", targetExe: "rundll32.exe")
+          && isClutterAppShortcut(relativePath: "Game/Uninstall Game.lnk", targetExe: "unins000.exe")
+          && !isClutterAppShortcut(relativePath: "Steam/Steam.lnk", targetExe: "steam.exe")
+          && !isClutterAppShortcut(relativePath: "Among Us.url", targetExe: nil),
+          "apps: LAV Filters·rundll32·언인스톨러 바로가기 숨김 및 일반 게임/스팀 유지")
+
     cleanup()
     print(fails == 0 ? "selftest ok" : "selftest FAILED: \(fails)")
     exit(fails == 0 ? 0 : 1)

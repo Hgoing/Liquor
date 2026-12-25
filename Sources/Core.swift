@@ -889,6 +889,30 @@ func isAppURLShortcut(_ shortcut: URLShortcut) -> Bool {
     return !low.hasPrefix("http://") && !low.hasPrefix("https://") && !low.hasPrefix("mailto:")
 }
 
+/// True for Start Menu / Desktop shortcuts belonging to runtime codecs, uninstallers, manuals, or Windows system helpers
+/// (e.g., LAV Filters Configuration -> rundll32.exe) that should not clutter the user's app grid.
+func isClutterAppShortcut(relativePath: String, targetExe: String?) -> Bool {
+    let lowRel = relativePath.lowercased().replacingOccurrences(of: "\\", with: "/")
+    let name = ((lowRel as NSString).lastPathComponent as NSString).deletingPathExtension
+    let skipNames = ["uninstall", "제거", "readme", "help", "manual", "website", "웹사이트",
+                     "changelog", "release notes", "license"]
+    if skipNames.contains(where: { name.contains($0) }) { return true }
+
+    let dirs = lowRel.split(separator: "/").dropLast().map(String.init)
+    let skipDirs = ["lav filters", "microsoft visual c++", "nvidia physx", "openal",
+                    "administrative tools", "system tools"]
+    if dirs.contains(where: { dir in skipDirs.contains(where: { dir.contains($0) }) }) { return true }
+
+    if let exe = targetExe?.lowercased() {
+        let skipExes: Set<String> = [
+            "rundll32.exe", "msiexec.exe", "regsvr32.exe", "hh.exe",
+            "unins000.exe", "uninst.exe", "uninstall.exe", "control.exe"
+        ]
+        if skipExes.contains(exe) { return true }
+    }
+    return false
+}
+
 /// Resolves a `steam://rungameid/<appid>` shortcut to the full Mac path of its primary game executable via appmanifest_<appid>.acf.
 func steamURLMainExePath(_ url: String, prefix: String = bottle) -> String? {
     let low = url.lowercased()
