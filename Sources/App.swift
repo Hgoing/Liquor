@@ -91,6 +91,7 @@ final class PC: ObservableObject {
     @Published var hideWine = false
     @Published var noIME = false
     @Published var screenShare = false
+    @Published var savedScreenShare = false
     @Published var virtualDesktop = "off"
     @Published var externalDisplayName: String? = nil
     @Published var defaultLocale = "default"
@@ -186,7 +187,7 @@ final class PC: ObservableObject {
 
     func say(_ s: String) { if isTestMode { FileHandle.standardError.write((s + "\n").data(using: .utf8)!) }; log.append(s); if log.count > 400 { log.removeFirst(log.count - 400) } }
 
-    func reload() {
+    func reload(reloadSettings: Bool = true) {
         engineReady = EngineManager.isEngineInstalled()
         d3dmetalReady = EngineManager.isD3DMetalInstalled()
         engineUpdateAvailable = EngineManager.isEngineUpdateAvailable()
@@ -195,31 +196,34 @@ final class PC: ObservableObject {
         current = pcName
         prepareEngine()
         try? FileManager.default.createDirectory(atPath: snapDir, withIntermediateDirectories: true)
-        let env = Conf.envVars()
-        backend = env["WINPC_GRAPHICS"] ?? env["CX_GRAPHICS_BACKEND"] ?? "auto"
-        msync = env["WINEMSYNC"] == "1"
-        hud = env["MTL_HUD_ENABLED"] == "1"
-        dxr = env["D3DM_SUPPORT_DXR"] == "1"
-        dxvkAsync = env["DXVK_ASYNC"] == "1"
-        let cap = Int(env["WINPC_FPS_CAP"] ?? "0") ?? 0
-        fpsCap = [0, 30, 60, 90, 120].contains(cap) ? cap : 0
-        advertiseAVX = env["ROSETTA_ADVERTISE_AVX"] != "0"
-        largeAddress = env["WINE_LARGE_ADDRESS_AWARE"] != "0"
-        hideWine = env["WINPC_HIDE_WINE"] == "1"
-        noIME = env["WINPC_NO_IME"] == "1"
-        screenShare = env["WINPC_SCREEN_SHARE"] == "1"
-        let loc = env["LC_ALL"] ?? "default"
-        defaultLocale = ["default", "ja_JP.UTF-8", "ko_KR.UTF-8", "en_US.UTF-8"].contains(loc) ? loc : "default"
-        customEnv = env.filter { !Self.managedKeys.contains($0.key) }.sorted { $0.key < $1.key }
-            .map { "\($0.key)=\($0.value)" }.joined(separator: "\n")
-        let reg = (try? String(contentsOfFile: "\(bottle)/user.reg", encoding: .utf8)) ?? ""
-        let sysReg = (try? String(contentsOfFile: "\(bottle)/system.reg", encoding: .utf8)) ?? ""
-        let mac = "Software\\Wine\\Mac Driver"
-        retina = regValue(reg, key: mac, name: "RetinaMode") == "y"
-        cmdIsCtrl = regValue(reg, key: mac, name: "LeftCommandIsCtrl") != "n"
-        optIsAlt = regValue(reg, key: mac, name: "LeftOptionIsAlt") != "n"
-        virtualDesktop = readVirtualDesktop(in: reg)
-        singleGamepad = hidrawDisabled(in: sysReg)
+        if reloadSettings {
+            let env = Conf.envVars()
+            backend = env["WINPC_GRAPHICS"] ?? env["CX_GRAPHICS_BACKEND"] ?? "auto"
+            msync = env["WINEMSYNC"] == "1"
+            hud = env["MTL_HUD_ENABLED"] == "1"
+            dxr = env["D3DM_SUPPORT_DXR"] == "1"
+            dxvkAsync = env["DXVK_ASYNC"] == "1"
+            let cap = Int(env["WINPC_FPS_CAP"] ?? "0") ?? 0
+            fpsCap = [0, 30, 60, 90, 120].contains(cap) ? cap : 0
+            advertiseAVX = env["ROSETTA_ADVERTISE_AVX"] != "0"
+            largeAddress = env["WINE_LARGE_ADDRESS_AWARE"] != "0"
+            hideWine = env["WINPC_HIDE_WINE"] == "1"
+            noIME = env["WINPC_NO_IME"] == "1"
+            screenShare = env["WINPC_SCREEN_SHARE"] == "1"
+            savedScreenShare = screenShare
+            let loc = env["LC_ALL"] ?? "default"
+            defaultLocale = ["default", "ja_JP.UTF-8", "ko_KR.UTF-8", "en_US.UTF-8"].contains(loc) ? loc : "default"
+            customEnv = env.filter { !Self.managedKeys.contains($0.key) }.sorted { $0.key < $1.key }
+                .map { "\($0.key)=\($0.value)" }.joined(separator: "\n")
+            let reg = (try? String(contentsOfFile: "\(bottle)/user.reg", encoding: .utf8)) ?? ""
+            let sysReg = (try? String(contentsOfFile: "\(bottle)/system.reg", encoding: .utf8)) ?? ""
+            let mac = "Software\\Wine\\Mac Driver"
+            retina = regValue(reg, key: mac, name: "RetinaMode") == "y"
+            cmdIsCtrl = regValue(reg, key: mac, name: "LeftCommandIsCtrl") != "n"
+            optIsAlt = regValue(reg, key: mac, name: "LeftOptionIsAlt") != "n"
+            virtualDesktop = readVirtualDesktop(in: reg)
+            singleGamepad = hidrawDisabled(in: sysReg)
+        }
         refreshDisplayInfo()
         profiles = loadProfiles()
         installed = detectInstalledVerbs(prefix: bottle)
@@ -391,7 +395,7 @@ final class PC: ObservableObject {
                 self.running = u.running
                 if let hit = steamHit, let path = steamLogPath {
                     self.say("✗ \(hit.diagnosis.summary)")
-                    if let d = hit.diagnosis.detail { self.say("   안내: \(d)") }
+                    if let d = hit.diagnosis.detail { self.say(L("   Detail: \(d)", "   안내: \(d)")) }
                     self.retry = (path, hit.diagnosis)
                 }
                 if !u.running.isEmpty || self.busy != nil {
@@ -479,6 +483,7 @@ final class PC: ObservableObject {
     func launch(_ path: String) {
         guard busy == nil else { say(L("⏳ Busy (\(busy!)); launch deferred.", "⏳ \(busy!) 진행 중이므로 실행을 보류했습니다.")); return }
         guard EngineManager.isEngineInstalled() else { say(L("✗ Liquor Engine is not installed.", "✗ Liquor 엔진이 설치되지 않았습니다.")); return }
+        guard !pcs.isEmpty else { say(L("✗ Create a Windows PC first.", "✗ 먼저 Windows PC를 생성하십시오.")); return }
         let ext = (path as NSString).pathExtension.lowercased()
         guard runnableExt.contains(ext) else { say(L("✗ Unsupported file type: \((path as NSString).lastPathComponent)", "✗ 지원하지 않는 파일 형식입니다: \((path as NSString).lastPathComponent)")); return }
         let name = (path as NSString).lastPathComponent
@@ -628,7 +633,15 @@ final class PC: ObservableObject {
     @discardableResult
     private func updateProfile(_ path: String, mutate: (inout [String: Any]) -> Void) -> String? {
         guard let name = Self.exeName(path) else { say(L("✗ Could not resolve target executable for this shortcut.", "✗ 바로가기의 대상 실행 파일을 찾을 수 없습니다.")); return nil }
-        var all = (try? JSONSerialization.jsonObject(with: FileManager.default.contents(atPath: profilesFile) ?? Data())) as? [String: Any] ?? [:]
+        var all: [String: Any] = [:]
+        if FileManager.default.fileExists(atPath: profilesFile) {
+            guard let raw = FileManager.default.contents(atPath: profilesFile),
+                  let parsed = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any] else {
+                say(L("✗ profiles.json is invalid JSON; fix it before changing per-app overrides.", "✗ profiles.json 형식이 손상되어 개별 설정을 덮어쓰지 않았습니다."))
+                return nil
+            }
+            all = parsed
+        }
         var p = all[name] as? [String: Any] ?? [:]
         mutate(&p)
         all[name] = p.isEmpty ? nil : p
@@ -726,7 +739,7 @@ final class PC: ObservableObject {
     func unpin(_ path: String) { setPins(pins().filter { $0 != path }) }
 
     /// One job at a time; a thrown error is shown, never reported as done.
-    func job(_ title: String, _ work: @escaping @Sendable () throws -> Void, then: (@MainActor () -> Void)? = nil) {
+    func job(_ title: String, reloadSettings: Bool = false, _ work: @escaping @Sendable () throws -> Void, then: (@MainActor () -> Void)? = nil) {
         guard busy == nil else { say(L("⏳ Busy (\(busy!)); skipped '\(title)'.", "⏳ \(busy!) 진행 중이므로 '\(title)' 작업을 건너뛰었습니다.")); return }
         busy = title
         say("▶ \(title)")
@@ -737,7 +750,7 @@ final class PC: ObservableObject {
                 self.busy = nil
                 if let err { self.say(L("✗ \(title) failed: \(err)", "✗ \(title) 실패: \(err)")) }
                 else { self.say(L("✓ \(title) complete", "✓ \(title) 완료")) }
-                if err == nil, let then { then() } else { self.reload() }
+                if err == nil, let then { then() } else { self.reload(reloadSettings: reloadSettings) }
             }
         }
     }
@@ -994,7 +1007,7 @@ final class PC: ObservableObject {
         if screenShare { env["WINPC_SCREEN_SHARE"] = "1" }
         if defaultLocale != "default" { env["LC_ALL"] = defaultLocale; env["LANG"] = defaultLocale }
         let r = retina, c = cmdIsCtrl, o = optIsAlt, gp = singleGamepad, ss = screenShare, vd = virtualDesktop, vars = env
-        job(L("Save Graphics & Input Settings", "그래픽·키보드 설정 저장")) {
+        job(L("Save Graphics & Input Settings", "그래픽·키보드 설정 저장"), reloadSettings: true) {
             try Conf.setEnvVars(vars)
             try importReg("""
             [HKEY_CURRENT_USER\\Software\\Wine\\Mac Driver]
@@ -1019,7 +1032,7 @@ final class PC: ObservableObject {
         let s = snaps
         job(L("Create Snapshot", "스냅샷 생성")) { let n = try s.take(label: label); DispatchQueue.main.async { self.say(L("Saved snapshot: \(n)", "스냅샷 저장: \(n)")) } }
     }
-    func restoreSnapshot(_ name: String) { let s = snaps; job(L("Restore Snapshot: \(name)", "스냅샷 복구: \(name)")) { try s.restore(name) } }
+    func restoreSnapshot(_ name: String) { let s = snaps; job(L("Restore Snapshot: \(name)", "스냅샷 복구: \(name)"), reloadSettings: true) { try s.restore(name) } }
     func deleteSnapshot(_ name: String) { let s = snaps; job(L("Delete Snapshot: \(name)", "스냅샷 삭제: \(name)")) { try s.delete(name) } }
 }
 
@@ -1047,10 +1060,16 @@ struct Root: View {
     @State private var searchQuery = ""
     @State private var inspectorOpen = true
     @SceneStorage("logDrawerOpen") private var logDrawerOpen = false
+    @State private var pickedVerbs: Set<String> = []
+    @State private var compatCustom = ""
+    @State private var compatFilter = ""
+    @State private var snapshotName = ""
     @State private var newName = ""
     @State private var asking: Ask? = nil
     @State private var confirmUpdate = false
     @State private var confirmShutdown = false
+    @State private var confirmRestart = false
+    @State private var confirmTheme = false
 
     enum Ask: Identifiable { case create, delete; var id: Self { self } }
 
@@ -1068,12 +1087,13 @@ struct Root: View {
                 onNewPC: { newName = ""; asking = .create },
                 onDeletePC: { asking = .delete },
                 onConfirmUpdate: { confirmUpdate = true },
+                onConfirmRestart: { if pc.running.isEmpty { pc.reboot() } else { confirmRestart = true } },
                 onConfirmShutdown: { confirmShutdown = true }
             )
             .navigationSplitViewColumnWidth(min: 196, ideal: 216, max: 256)
         } detail: {
             detailContent
-                .navigationTitle(pc.current)
+                .navigationTitle(isTestMode ? "\(pc.current) — Test Mode" : pc.current)
                 .navigationSubtitle(windowSubtitle)
                 .toolbar { toolbarItems }
                 .inspector(isPresented: $inspectorOpen) {
@@ -1106,6 +1126,26 @@ struct Root: View {
             Button(L("Cancel", "취소"), role: .cancel) {}
         } message: {
             Text(L("All running Windows programs will close without saving.", "실행 중인 모든 Windows 프로그램이 저장 없이 종료됩니다."))
+        }
+        .alert(L("Restart \(pc.current)?", "\(pc.current) 다시 시작 확인"), isPresented: $confirmRestart) {
+            Button(L("Restart", "다시 시작"), role: .destructive) { pc.reboot() }
+            Button(L("Cancel", "취소"), role: .cancel) {}
+        } message: {
+            Text(L("Restarting will close running programs: \(pc.running.joined(separator: ", "))", "다시 시작하면 실행 중인 프로그램이 종료됩니다: \(pc.running.joined(separator: ", "))"))
+        }
+        .alert(L("Reapply Windows 11 Theme?", "윈도우 11 모양 다시 적용"), isPresented: $confirmTheme) {
+            Button(L("Close & Apply", "종료 후 적용"), role: .destructive) {
+                pc.job(L("Apply Windows 11 Theme", "윈도우 11 모양 적용")) { try applyWinLook() }
+            }
+            Button(L("Cancel", "취소"), role: .cancel) {}
+        } message: {
+            Text(L("Applying the theme restarts the PC and closes: \(pc.running.joined(separator: ", "))", "테마 적용을 위해 다음 프로그램을 종료합니다: \(pc.running.joined(separator: ", "))"))
+        }
+        .alert(L("Close Running Programs?", "실행 중인 프로그램 종료 확인"), isPresented: $pc.confirmSave) {
+            Button(L("Close & Save", "종료 후 저장"), role: .destructive) { pc.saveGraphics() }
+            Button(L("Cancel", "취소"), role: .cancel) {}
+        } message: {
+            Text(L("Closing to apply settings: \(pc.running.joined(separator: ", "))", "설정 적용을 위해 다음 프로그램을 종료합니다: \(pc.running.joined(separator: ", "))"))
         }
         .alert(L("Import Game Folder?", "게임 폴더 가져오기"), isPresented: Binding(get: { pc.pendingFolderImport != nil }, set: { if !$0 { pc.pendingFolderImport = nil } })) {
             Button(L("Clone & Launch", "복제 후 실행")) { if let p = pc.pendingFolderImport { pc.importFolderAndLaunch(p) } }
@@ -1145,11 +1185,11 @@ struct Root: View {
         case .graphics:
             GraphicsTab()
         case .patches:
-            CompatTab()
+            CompatTab(picked: $pickedVerbs, custom: $compatCustom, filter: $compatFilter)
         case .resources:
             ResourceTab()
         case .snapshots:
-            SnapTab()
+            SnapTab(name: $snapshotName)
         }
     }
 
@@ -1197,17 +1237,23 @@ struct Root: View {
             .disabled(pc.busy != nil || !pc.engineReady)
 
             Menu {
-                Button(L("Open C: Drive", "C 드라이브 열기")) { NSWorkspace.shared.open(URL(fileURLWithPath: "\(bottle)/drive_c")) }
-                Button(L("Windows Explorer", "탐색기")) { wine(["explorer"]) }
-                Button(L("Task Manager", "작업 관리자")) { wine(["taskmgr"]) }
-                Button(L("Command Prompt", "명령 프롬프트")) { wine(["wineconsole", "cmd"]) }
-                Button(L("Control Panel", "제어판")) { wine(["control"]) }
-                Divider()
-                Button(L("Registry Editor", "레지스트리 편집기")) { wine(["regedit"]) }
-                Button(L("Wine Configuration (winecfg)", "호환 설정 (winecfg)")) { wine(["winecfg"]) }
-                Button(L("Reapply Windows 11 Theme", "윈도우 11 모양 다시 적용")) {
-                    pc.job(L("Apply Windows 11 Theme", "윈도우 11 모양 적용")) { try applyWinLook() }
-                }
+                Group {
+                    Button(L("Open C: Drive", "C 드라이브 열기")) { NSWorkspace.shared.open(URL(fileURLWithPath: "\(bottle)/drive_c")) }
+                    Button(L("Windows Explorer", "탐색기")) { wine(["explorer"]) }
+                    Button(L("Task Manager", "작업 관리자")) { wine(["taskmgr"]) }
+                    Button(L("Command Prompt", "명령 프롬프트")) { wine(["wineconsole", "cmd"]) }
+                    Button(L("Control Panel", "제어판")) { wine(["control"]) }
+                    Divider()
+                    Button(L("Registry Editor", "레지스트리 편집기")) { wine(["regedit"]) }
+                    Button(L("Wine Configuration (winecfg)", "호환 설정 (winecfg)")) { wine(["winecfg"]) }
+                    Button(L("Reapply Windows 11 Theme", "윈도우 11 모양 다시 적용")) {
+                        if pc.running.isEmpty {
+                            pc.job(L("Apply Windows 11 Theme", "윈도우 11 모양 적용")) { try applyWinLook() }
+                        } else {
+                            confirmTheme = true
+                        }
+                    }
+                }.disabled(pc.busy != nil || !pc.engineReady || pc.pcs.isEmpty)
                 Divider()
                 Button(L("Open Run Logs Folder", "실행 기록 폴더 열기")) {
                     try? FileManager.default.createDirectory(atPath: logDir, withIntermediateDirectories: true)
@@ -1216,10 +1262,9 @@ struct Root: View {
             } label: {
                 Label(L("Windows Tools", "Windows 도구"), systemImage: "wrench.and.screwdriver")
             }
-            .disabled(pc.busy != nil || !pc.engineReady)
 
             Button {
-                pc.reload()
+                pc.reload(reloadSettings: false)
             } label: {
                 Label(L("Refresh", "새로고침"), systemImage: "arrow.clockwise")
             }
@@ -1256,20 +1301,20 @@ struct LiquorApp: App {
             }
             CommandMenu(L("Windows Tools", "Windows 도구")) {
                 Button(L("Open C: Drive", "C 드라이브 열기")) { NSWorkspace.shared.open(URL(fileURLWithPath: "\(bottle)/drive_c")) }
-                    .disabled(!pc.engineReady)
+                    .disabled(pc.busy != nil || !pc.engineReady || pc.pcs.isEmpty)
                 Button(L("Windows Explorer", "탐색기")) { wine(["explorer"]) }
-                    .disabled(!pc.engineReady)
+                    .disabled(pc.busy != nil || !pc.engineReady || pc.pcs.isEmpty)
                 Button(L("Task Manager", "작업 관리자")) { wine(["taskmgr"]) }
-                    .disabled(!pc.engineReady)
+                    .disabled(pc.busy != nil || !pc.engineReady || pc.pcs.isEmpty)
                 Button(L("Command Prompt", "명령 프롬프트")) { wine(["wineconsole", "cmd"]) }
-                    .disabled(!pc.engineReady)
+                    .disabled(pc.busy != nil || !pc.engineReady || pc.pcs.isEmpty)
                 Button(L("Control Panel", "제어판")) { wine(["control"]) }
-                    .disabled(!pc.engineReady)
+                    .disabled(pc.busy != nil || !pc.engineReady || pc.pcs.isEmpty)
                 Divider()
                 Button(L("Registry Editor", "레지스트리 편집기")) { wine(["regedit"]) }
-                    .disabled(!pc.engineReady)
+                    .disabled(pc.busy != nil || !pc.engineReady || pc.pcs.isEmpty)
                 Button(L("Wine Configuration (winecfg)", "호환 설정 (winecfg)")) { wine(["winecfg"]) }
-                    .disabled(!pc.engineReady)
+                    .disabled(pc.busy != nil || !pc.engineReady || pc.pcs.isEmpty)
                 Divider()
                 Button(L("Open Run Logs Folder", "실행 기록 폴더 열기")) {
                     try? FileManager.default.createDirectory(atPath: logDir, withIntermediateDirectories: true)

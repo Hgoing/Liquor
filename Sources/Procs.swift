@@ -46,7 +46,7 @@ enum Procs {
         return Set(r.out.components(separatedBy: "\n").compactMap { $0.hasPrefix("p") ? Int32($0.dropFirst()) : nil })
     }
 
-    /// Parses `ps -Ao pid=,rss=,pcpu=,command=` lines for the given bottle PIDs into RAM/CPU totals and app stats.
+    /// Parses `ps -o pid=,rss=,pcpu=,command= -p <pids>` lines for the given bottle PIDs into RAM/CPU totals and app stats.
     /// Normalizes per-core Unix `pcpu` into 0...100% of total Mac CPU capacity (`cpuCores`).
     static func parsePs(_ output: String, pids: Set<Int32>, cpuCores: Int = max(1, ProcessInfo.processInfo.activeProcessorCount)) -> BottleUsage {
         guard !pids.isEmpty else { return .empty }

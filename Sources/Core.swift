@@ -1048,3 +1048,8 @@ func freeDiskGB(_ path: String = home) -> Double {
     let v = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeAvailableCapacityKey]) // real free, no purgeable
     return Double(v?.volumeAvailableCapacity ?? 0) / 1_073_741_824
 }
+
+func totalDiskGB(_ path: String = home) -> Double {
+    let v = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeTotalCapacityKey])
+    return Double(v?.volumeTotalCapacity ?? 0) / 1_073_741_824
+}

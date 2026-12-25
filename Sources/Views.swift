@@ -36,6 +36,7 @@ struct SidebarView: View {
     let onNewPC: () -> Void
     let onDeletePC: () -> Void
     let onConfirmUpdate: () -> Void
+    let onConfirmRestart: () -> Void
     let onConfirmShutdown: () -> Void
 
     var body: some View {
@@ -147,7 +148,7 @@ struct SidebarView: View {
             Text("\(pc.apps.count)")
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
-        case .graphics where pc.screenShare:
+        case .graphics where pc.savedScreenShare:
             Circle().fill(Color.green).frame(width: 6, height: 6)
                 .help(L("Screens · AirPlay Mode Active", "화면 공유·AirPlay 모드 활성"))
         case .snapshots where !pc.snapshots.isEmpty:
@@ -184,7 +185,7 @@ struct SidebarView: View {
 
             HStack(spacing: 6) {
                 Menu {
-                    Button(L("Restart PC", "다시 시작")) { pc.reboot() }
+                    Button(L("Restart PC", "다시 시작")) { onConfirmRestart() }
                         .disabled(pc.busy != nil || !pc.engineReady)
                     Button(L("Sleep Idle Engine", "대기 엔진 절전")) { pc.sleepNow() }
                         .disabled(pc.busy != nil || !pc.running.isEmpty || pc.usage.processCount == 0)
@@ -230,9 +231,14 @@ struct ProgramsView: View {
     @Binding var query: String
     @Binding var inspectorOpen: Bool
     @State private var dropTargeted = false
+    @State private var gridWidth: CGFloat = 560
     @FocusState private var gridFocused: Bool
 
     private let cols = [GridItem(.adaptive(minimum: 132, maximum: 158), spacing: 16)]
+
+    private var columnsPerRow: Int {
+        max(1, Int((gridWidth - 40 + 16) / 148))
+    }
 
     private var filteredApps: [AppItem] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -275,25 +281,39 @@ struct ProgramsView: View {
     }
 
     private var programGridScroll: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                if !pinnedApps.isEmpty {
-                    sectionBlock(title: L("Pinned", "고정됨"), items: pinnedApps)
+        GeometryReader { geo in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        if !pinnedApps.isEmpty {
+                            sectionBlock(title: L("Pinned", "고정됨"), items: pinnedApps)
+                        }
+                        if !regularApps.isEmpty {
+                            sectionBlock(title: pinnedApps.isEmpty ? L("Programs", "프로그램") : L("All Programs", "모든 프로그램"), items: regularApps)
+                        }
+                    }
+                    .padding(20)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .topLeading)
+                    .background(
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { pc.selectedAppPath = nil }
+                    )
                 }
-                if !regularApps.isEmpty {
-                    sectionBlock(title: pinnedApps.isEmpty ? L("Programs", "프로그램") : L("All Programs", "모든 프로그램"), items: regularApps)
+                .focusable()
+                .focusEffectDisabled()
+                .focused($gridFocused)
+                .onMoveCommand { dir in
+                    moveSelection(dir)
+                    if let sel = pc.selectedAppPath { proxy.scrollTo(sel, anchor: .center) }
+                }
+                .onKeyPress(.return) {
+                    if let path = pc.selectedAppPath { pc.launch(path); return .handled }
+                    return .ignored
                 }
             }
-            .padding(20)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { pc.selectedAppPath = nil }
-        .focusable()
-        .focused($gridFocused)
-        .onMoveCommand { dir in moveSelection(dir) }
-        .onKeyPress(.return) {
-            if let path = pc.selectedAppPath { pc.launch(path); return .handled }
-            return .ignored
+            .onAppear { gridWidth = geo.size.width }
+            .onChange(of: geo.size.width) { _, w in gridWidth = w }
         }
     }
 
@@ -319,10 +339,13 @@ struct ProgramsView: View {
                         onSelect: {
                             pc.selectedAppPath = item.path
                             gridFocused = true
-                            if !inspectorOpen { inspectorOpen = true }
                         },
-                        onLaunch: { pc.launch(item.path) }
+                        onLaunch: {
+                            pc.selectedAppPath = item.path
+                            pc.launch(item.path)
+                        }
                     )
+                    .id(item.path)
                     .contextMenu { appContextMenu(item) }
                 }
             }
@@ -335,22 +358,45 @@ struct ProgramsView: View {
     }
 
     private func moveSelection(_ direction: MoveCommandDirection) {
-        let list = pinnedApps + regularApps
-        guard !list.isEmpty else { return }
-        guard let cur = pc.selectedAppPath, let idx = list.firstIndex(where: { $0.path == cur }) else {
-            pc.selectedAppPath = list.first?.path
+        let sections = [pinnedApps, regularApps].filter { !$0.isEmpty }
+        guard !sections.isEmpty else { return }
+        let flat = sections.flatMap { $0 }
+        guard let cur = pc.selectedAppPath else {
+            pc.selectedAppPath = flat.first?.path
             return
         }
-        let delta: Int
-        switch direction {
-        case .left: delta = -1
-        case .right: delta = 1
-        case .up: delta = -4
-        case .down: delta = 4
-        @unknown default: delta = 0
+        let step = columnsPerRow
+        for (sIdx, sec) in sections.enumerated() {
+            if let idx = sec.firstIndex(where: { $0.path == cur }) {
+                switch direction {
+                case .left:
+                    if idx > 0 { pc.selectedAppPath = sec[idx - 1].path }
+                    else if sIdx > 0 { pc.selectedAppPath = sections[sIdx - 1].last?.path }
+                case .right:
+                    if idx + 1 < sec.count { pc.selectedAppPath = sec[idx + 1].path }
+                    else if sIdx + 1 < sections.count { pc.selectedAppPath = sections[sIdx + 1].first?.path }
+                case .up:
+                    if idx - step >= 0 { pc.selectedAppPath = sec[idx - step].path }
+                    else if sIdx > 0 {
+                        let prev = sections[sIdx - 1]
+                        let col = idx % step
+                        let lastRowStart = ((prev.count - 1) / step) * step
+                        pc.selectedAppPath = prev[min(prev.count - 1, lastRowStart + col)].path
+                    }
+                case .down:
+                    if idx + step < sec.count { pc.selectedAppPath = sec[idx + step].path }
+                    else if sIdx + 1 < sections.count {
+                        let next = sections[sIdx + 1]
+                        let col = idx % step
+                        pc.selectedAppPath = next[min(next.count - 1, col)].path
+                    }
+                @unknown default:
+                    break
+                }
+                return
+            }
         }
-        let next = min(list.count - 1, max(0, idx + delta))
-        pc.selectedAppPath = list[next].path
+        pc.selectedAppPath = flat.first?.path
     }
 
     private var engineMissingEmptyState: some View {
@@ -541,16 +587,23 @@ struct AppCardView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: pressed)
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onHover { hovered = $0 }
-        .onTapGesture(count: 2) { onLaunch() }
         .onTapGesture(count: 1) {
             pressed = true
             onSelect()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { pressed = false }
         }
+        .simultaneousGesture(TapGesture(count: 2).onEnded { onLaunch() })
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isRunning ? "\(item.name), \(L("Running", "실행 중"))" : item.name)
+        .accessibilityLabel(accessibilityText)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { onLaunch() }
+    }
+
+    private var accessibilityText: String {
+        var parts = [item.name]
+        if isRunning { parts.append(L("Running", "실행 중")) }
+        if let pf = preflight { parts.append(badgeLabel(pf: pf, badge: pf.gridBadge)) }
+        return parts.joined(separator: ", ")
     }
 
     private func badgeLabel(pf: AppPreflight, badge: (text: String, isWarning: Bool)) -> String {
@@ -589,8 +642,13 @@ struct PCInspectorView: View {
                         .foregroundStyle(pc.isolated ? Color.secondary : Color.orange)
                 }
                 LabeledContent(L("AirPlay / Screens", "화면 공유·AirPlay")) {
-                    Text(pc.screenShare ? L("Remote Mode ON", "원격 모드 켬") : L("Auto (AirPlay Safe)", "자동 (AirPlay 보호)"))
-                        .foregroundStyle(pc.screenShare ? Color.green : Color.secondary)
+                    if pc.savedScreenShare {
+                        Text(L("Remote Mode ON", "원격 모드 켬")).foregroundStyle(Color.green)
+                    } else if let ext = pc.externalDisplayName {
+                        Text("\(ext) · \(L("Auto Safe", "자동 보호"))").foregroundStyle(Color.secondary)
+                    } else {
+                        Text(L("Auto (AirPlay Safe)", "자동 (AirPlay 보호)")).foregroundStyle(Color.secondary)
+                    }
                 }
             }
 
@@ -785,6 +843,7 @@ struct AppInspectorPanel: View {
         }
         .onAppear { argsDraft = profile?.args ?? "" }
         .onChange(of: item.path) { argsDraft = profile?.args ?? "" }
+        .onChange(of: profile?.args) { _, new in argsDraft = new ?? "" }
     }
 
     @ViewBuilder
@@ -938,12 +997,6 @@ struct GraphicsTab: View {
             .padding(.horizontal, 16).padding(.vertical, 10)
             .background(.bar)
         }
-        .alert(L("Close Running Programs?", "실행 중인 프로그램 종료 확인"), isPresented: $pc.confirmSave) {
-            Button(L("Close & Save", "종료 후 저장"), role: .destructive) { pc.saveGraphics() }
-            Button(L("Cancel", "취소"), role: .cancel) {}
-        } message: {
-            Text(L("Closing to apply settings: \(pc.running.joined(separator: ", "))", "설정 적용을 위해 다음 프로그램을 종료합니다: \(pc.running.joined(separator: ", "))"))
-        }
     }
 }
 
@@ -951,9 +1004,9 @@ struct GraphicsTab: View {
 
 struct CompatTab: View {
     @EnvironmentObject var pc: PC
-    @State var picked: Set<String> = []
-    @State var custom = ""
-    @State var filter = ""
+    @Binding var picked: Set<String>
+    @Binding var custom: String
+    @Binding var filter: String
 
     private var presets: [(title: String, note: String, verbs: [String])] {
         [
@@ -1079,16 +1132,21 @@ struct CompatTab: View {
 struct ResourceTab: View {
     @EnvironmentObject var pc: PC
     private let host = Resources.hostSummary()
+    private let diskTotalGB = totalDiskGB()
 
     private var ramFraction: Double {
         let totalMB = Double(max(1, host.totalRAMGB * 1024))
         return min(1.0, max(0.0, Double(pc.usage.totalRAMMB) / totalMB))
     }
 
+    private var diskUsedFraction: Double {
+        guard diskTotalGB > 0 else { return 0 }
+        return min(1.0, max(0.0, 1.0 - (pc.freeGB / diskTotalGB)))
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                // 3 crisp macOS metric cards
+        Form {
+            Section {
                 HStack(spacing: 12) {
                     metricCard(
                         title: L("CPU Load", "CPU 사용량"),
@@ -1111,15 +1169,15 @@ struct ResourceTab: View {
                         title: L("Disk Free", "디스크 여유"),
                         value: String(format: "%.1f GB", pc.freeGB),
                         subtitle: pc.storageLoading ? L("Calculating PC size…", "PC 용량 계산 중…") : L("PC uses \(Resources.formatBytes(pc.storage.pcBytes))", "이 PC \(Resources.formatBytes(pc.storage.pcBytes))"),
-                        progress: min(1.0, max(0.0, 1.0 - (pc.freeGB / 256.0))),
+                        progress: diskUsedFraction,
                         tint: pc.freeGB < 15 ? .orange : .secondary
                     )
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
 
-                Form {
-                    Section(L("Running Processes (\(pc.usage.processCount))", "실행 중인 프로세스 (\(pc.usage.processCount)개)")) {
+            Section(L("Running Processes (\(pc.usage.processCount))", "실행 중인 프로세스 (\(pc.usage.processCount)개)")) {
                         if pc.usage.apps.isEmpty {
                             HStack {
                                 Text(pc.usage.processCount == 0
@@ -1170,19 +1228,16 @@ struct ResourceTab: View {
                             disabled: pc.busy != nil || !pc.running.isEmpty || pc.storage.tempBytes == 0,
                             action: { pc.clearTempFiles() }
                         )
-                        cleanupRow(
-                            title: L("Run Logs", "실행 기록 (로그)"),
-                            note: L("Past .log files used for crash diagnosis", "오류 진단에 사용된 과거 .log 파일"),
-                            bytes: pc.storage.logBytes,
-                            disabled: pc.busy != nil || pc.storage.logBytes == 0,
-                            action: { pc.clearRunLogs() }
-                        )
-                    }
+                    cleanupRow(
+                        title: L("Run Logs", "실행 기록 (로그)"),
+                        note: L("Past .log files used for crash diagnosis", "오류 진단에 사용된 과거 .log 파일"),
+                        bytes: pc.storage.logBytes,
+                        disabled: pc.busy != nil || pc.storage.logBytes == 0,
+                        action: { pc.clearRunLogs() }
+                    )
                 }
-                .formStyle(.grouped)
-                .scrollDisabled(true)
-            }
         }
+        .formStyle(.grouped)
         .onAppear { pc.refreshRunning(); pc.refreshStorage() }
     }
 
@@ -1224,21 +1279,28 @@ struct ResourceTab: View {
 
 struct SnapTab: View {
     @EnvironmentObject var pc: PC
-    @State var name = ""
-    enum Ask: Identifiable { case restore(String), delete(String); var id: String { "\(self)" } }
+    @Binding var name: String
+    enum Ask: Identifiable { case create(String), restore(String), delete(String); var id: String { "\(self)" } }
     @State var ask: Ask? = nil
+
+    private func requestCreate() {
+        let label = name
+        if pc.running.isEmpty {
+            pc.takeSnapshot(label)
+            name = ""
+        } else {
+            ask = .create(label)
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 TextField(L("Snapshot label (optional, e.g. before-patch)", "스냅샷 이름 (선택, 예: 패치 전)"), text: $name)
                     .textFieldStyle(.roundedBorder)
-                Button(L("Create Snapshot", "스냅샷 생성")) {
-                    pc.takeSnapshot(name)
-                    name = ""
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(pc.busy != nil || !pc.engineReady || pc.pcs.isEmpty)
+                Button(L("Create Snapshot", "스냅샷 생성")) { requestCreate() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(pc.busy != nil || !pc.engineReady || pc.pcs.isEmpty)
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .background(.bar)
@@ -1253,7 +1315,7 @@ struct SnapTab: View {
                            "APFS 복제 방식으로 추가 용량 부담 없이 1초 이내에 현재 PC 상태를 저장하고 복구할 수 있습니다."))
                         .frame(maxWidth: 420)
                 } actions: {
-                    Button(L("Create First Snapshot", "첫 스냅샷 생성")) { pc.takeSnapshot(name); name = "" }
+                    Button(L("Create First Snapshot", "첫 스냅샷 생성")) { requestCreate() }
                         .buttonStyle(.borderedProminent)
                         .disabled(pc.busy != nil || !pc.engineReady || pc.pcs.isEmpty)
                 }
@@ -1278,12 +1340,15 @@ struct SnapTab: View {
         }
         .alert(askTitle, isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), presenting: ask) { a in
             switch a {
+            case .create(let label):
+                Button(L("Close & Create", "종료 후 생성"), role: .destructive) { pc.takeSnapshot(label); name = "" }
             case .restore(let s): Button(L("Restore", "복구"), role: .destructive) { pc.restoreSnapshot(s) }
             case .delete(let s): Button(L("Delete", "삭제"), role: .destructive) { pc.deleteSnapshot(s) }
             }
             Button(L("Cancel", "취소"), role: .cancel) {}.keyboardShortcut(.defaultAction)
         } message: { a in
             switch a {
+            case .create: Text(L("Creating a snapshot closes running programs: \(pc.running.joined(separator: ", "))", "스냅샷 생성을 위해 실행 중인 프로그램이 종료됩니다: \(pc.running.joined(separator: ", "))"))
             case .restore(let s): Text(L("\(s)\nShuts down the current PC and replaces it with this snapshot.", "\(s)\n현재 Windows PC를 종료하고 선택한 스냅샷 상태로 덮어씁니다."))
             case .delete(let s): Text(L("\(s)\nMoves the selected snapshot to the Trash.", "\(s)\n선택한 스냅샷을 휴지통으로 이동합니다."))
             }
@@ -1291,8 +1356,11 @@ struct SnapTab: View {
     }
 
     private var askTitle: String {
-        if case .restore = ask { return L("Restore Snapshot?", "스냅샷 복구 확인") }
-        return L("Delete Snapshot?", "스냅샷 삭제 확인")
+        switch ask {
+        case .create: return L("Create Snapshot?", "스냅샷 생성 확인")
+        case .restore: return L("Restore Snapshot?", "스냅샷 복구 확인")
+        case .delete, .none: return L("Delete Snapshot?", "스냅샷 삭제 확인")
+        }
     }
 }
 
@@ -1376,7 +1444,8 @@ struct StatusFooterAndDrawer: View {
                                 .padding(10)
                                 .id("log-end")
                         }
-                        .onChange(of: pc.log.count) { r.scrollTo("log-end", anchor: .bottom) }
+                        .defaultScrollAnchor(.bottom)
+                        .onChange(of: pc.log) { r.scrollTo("log-end", anchor: .bottom) }
                     }
                 }
                 .frame(height: 150)
@@ -1386,18 +1455,18 @@ struct StatusFooterAndDrawer: View {
             Divider()
 
             // Slim 28pt macOS status bar
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 if let b = pc.busy {
                     ProgressView().controlSize(.mini)
                     Text(b).lineLimit(1)
-                } else if !pc.engineReady || !pc.isolated || pc.freeGB < 15 {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    Text(!pc.engineReady ? L("Liquor Engine not installed", "Liquor 엔진 미설치")
-                         : (!pc.isolated ? L("Folder isolation pending PC shutdown", "폴더 격리 대기 중 (PC 종료 후 적용)")
-                            : L("Low disk space (\(String(format: "%.1f", pc.freeGB)) GB free)", "디스크 여유 공간 부족 (\(String(format: "%.1f", pc.freeGB)) GB)")))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
                 } else {
+                    if !pc.engineReady || !pc.isolated || pc.freeGB < 15 {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .help(!pc.engineReady ? L("Liquor Engine not installed", "Liquor 엔진 미설치")
+                                  : (!pc.isolated ? L("Folder isolation pending PC shutdown", "폴더 격리 대기 중 (PC 종료 후 적용)")
+                                     : L("Low disk space (\(String(format: "%.1f", pc.freeGB)) GB free)", "디스크 여유 공간 부족 (\(String(format: "%.1f", pc.freeGB)) GB)")))
+                    }
                     Text(pc.log.last ?? L("Ready", "준비됨"))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -1517,6 +1586,7 @@ struct NewPCSheet: View {
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }.padding(20).frame(width: 400)
+        .onExitCommand { cancel() }
     }
 }
 
@@ -1540,5 +1610,6 @@ struct DeletePCSheet: View {
                 Button(L("Move to Trash", "휴지통으로 이동"), role: .destructive) { delete(pick) }.disabled(pick.isEmpty)
             }
         }.padding(20).frame(width: 400)
+        .onExitCommand { cancel() }
     }
 }

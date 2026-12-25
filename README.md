@@ -21,7 +21,7 @@
 
 Liquor treats each Wine prefix as an isolated **Windows PC** whose programs run directly as native macOS windows:
 
-- **Zero-Friction First Run (Bilingual EN / KO & Built-In Winetricks)**: Download `Liquor.app` from [Releases](https://github.com/Hgoing/Liquor/releases). The UI automatically follows your macOS language (**English** or **Korean**, live-switchable from the toolbar), auto-downloads and SHA-256-verifies the open-source `LiquorEngine` (Wine 10 + DXMT + DXVK + MoltenVK + SDL2 + GStreamer + Wine Mono/Gecko), auto-fetches official `winetricks` with zero Homebrew requirement, and checks GitHub Releases for app/engine updates.
+- **Zero-Friction First Run (Bilingual EN / KO & Built-In Winetricks)**: Download `Liquor.app` from [Releases](https://github.com/Hgoing/Liquor/releases). The UI automatically follows your macOS language (**English** or **Korean**, live-switchable from the sidebar footer), auto-downloads and SHA-256-verifies the open-source `LiquorEngine` (Wine 10 + DXMT + DXVK + MoltenVK + SDL2 + GStreamer + Wine Mono/Gecko), auto-fetches official `winetricks` with zero Homebrew requirement, and checks GitHub Releases for app/engine updates.
 - **Per-Executable Graphics Routing & Live PE Preflight Inspector**: Custom `ntdll` patches inspect PE imports at process launch—including child games spawned by Steam—and pick the right translator (`DX10/11 → DXMT`, `DX9 → WineD3D`, optional `DX12 → D3DMetal`, 32-bit guarded, `-dx11` honored). Liquor's built-in **PE32/PE32+ Preflight Inspector** mirrors these exact engine rules directly in the UI, showing each app's architecture, detected DirectX/CEF imports, auto-routed backend, and anti-cheat/DRM compatibility *before* launch.
 - **Instant APFS Snapshots**: Copy-on-write (`cp -c`) bottle snapshots in under a second with safe rollback before risky installs or runtime patches.
 - **Downloads-Only Isolation**: By default, each Windows PC only sees `C:` (its own drive) and `D:` (`~/Downloads`)—no `Z:` host filesystem exposure or unexpected Mac USB/DMG mounts.
@@ -41,7 +41,7 @@ brew install --cask --no-quarantine Hgoing/liquor/liquor
 ```
 
 ### Option 2: Prebuilt App (Direct Download)
-1. Download `Liquor-1.4.1-macos-arm64.zip` from the [Latest Release](https://github.com/Hgoing/Liquor/releases/latest).
+1. Download `Liquor-1.5.0-macos-arm64.zip` from the [Latest Release](https://github.com/Hgoing/Liquor/releases/latest).
 2. Unzip and move `Liquor.app` to `/Applications` (or `~/Applications`).
 3. If macOS Gatekeeper warns on an ad-hoc signed open-source build:
    ```sh

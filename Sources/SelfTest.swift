@@ -4,13 +4,16 @@ import Foundation
 func selfTest() -> Never {
     var fails = 0
     func check(_ ok: Bool, _ what: String) { print(ok ? "✓" : "✗", what); if !ok { fails += 1 } }
-    let savedLang = L10n.mode
+    let savedLangRaw = UserDefaults.standard.object(forKey: "appLanguage")
     L10n.mode = .ko
-    defer { L10n.mode = savedLang }
     let fm = FileManager.default
     let t = NSTemporaryDirectory() + "liquor-selftest-\(UUID().uuidString)"
     try! fm.createDirectory(atPath: t, withIntermediateDirectories: true)
-    defer { try? fm.removeItem(atPath: t) }
+    func cleanup() {
+        if let raw = savedLangRaw { UserDefaults.standard.set(raw, forKey: "appLanguage") }
+        else { UserDefaults.standard.removeObject(forKey: "appLanguage") }
+        try? fm.removeItem(atPath: t)
+    }
 
     // Conf: CRLF, spaces, unparsed lines kept, missing section appended, bad input refused
     let conf = "\(t)/a.conf"
@@ -578,6 +581,7 @@ func selfTest() -> Never {
           && readVirtualDesktop(in: "") == "off",
           "remote-play: screen_share=1 규칙 생성 및 가상 데스크톱 레지스트리 읽기/쓰기")
 
+    cleanup()
     print(fails == 0 ? "selftest ok" : "selftest FAILED: \(fails)")
     exit(fails == 0 ? 0 : 1)
 }

@@ -15,7 +15,7 @@ struct StorageReport: Equatable {
 enum Resources {
     static func hostSummary() -> (cpuCores: Int, totalRAMGB: Int) {
         let pi = ProcessInfo.processInfo
-        return (pi.processorCount, max(1, Int((Double(pi.physicalMemory) / 1_073_741_824).rounded())))
+        return (max(1, pi.activeProcessorCount), max(1, Int((Double(pi.physicalMemory) / 1_073_741_824).rounded())))
     }
 
     static func formatBytes(_ bytes: Int64) -> String {
