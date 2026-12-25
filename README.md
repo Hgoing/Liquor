@@ -41,7 +41,7 @@ brew install --cask --no-quarantine Hgoing/liquor/liquor
 ```
 
 ### Option 2: Prebuilt App (Direct Download)
-1. Download `Liquor-1.5.0-macos-arm64.zip` from the [Latest Release](https://github.com/Hgoing/Liquor/releases/latest).
+1. Download `Liquor-1.5.1-macos-arm64.zip` from the [Latest Release](https://github.com/Hgoing/Liquor/releases/latest).
 2. Unzip and move `Liquor.app` to `/Applications` (or `~/Applications`).
 3. If macOS Gatekeeper warns on an ad-hoc signed open-source build:
    ```sh

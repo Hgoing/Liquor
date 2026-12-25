@@ -23,7 +23,7 @@ enum EngineManager {
     static let latestReleaseAPI = "https://api.github.com/repos/Hgoing/Liquor/releases/latest"
 
     static var currentAppVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.5.0"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.5.1"
     }
 
     static func isEngineInstalled(at dir: String = runtime) -> Bool {
