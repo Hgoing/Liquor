@@ -1,0 +1,70 @@
+--- a/dlls/winemac.drv/cocoa_window.m	2026-12-18 00:32:21
++++ b/dlls/winemac.drv/cocoa_window.m	2026-12-18 03:26:00
+@@ -32,6 +32,31 @@
+ #include "macdrv_cocoa.h"
+ #import "cocoa_app.h"
+ #import "cocoa_event.h"
++
++/* WinPC: the Dock shows the program's current window title, like a Windows taskbar button
++ * (LaunchServices display name; the same private call Chromium uses for its helper apps). */
++static void winpc_dock_name(NSString* title)
++{
++    typedef CFTypeRef (*asn_fn)(void);
++    typedef OSStatus (*set_fn)(int, CFTypeRef, CFStringRef, CFTypeRef, CFDictionaryRef*);
++    static asn_fn get_asn;
++    static set_fn set_item;
++    static CFStringRef* key;
++    static dispatch_once_t once;
++    static NSString* last;
++
++    dispatch_once(&once, ^{
++        void* h = dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_LAZY);
++        if (!h) return;
++        get_asn = dlsym(h, "_LSGetCurrentApplicationASN");
++        set_item = dlsym(h, "_LSSetApplicationInformationItem");
++        key = dlsym(h, "_kLSDisplayNameKey");
++    });
++    if (![title length] || !get_asn || !set_item || !key || [title isEqualToString:last]) return;
++    [last release];
++    last = [title copy];
++    set_item(-2, get_asn(), *key, (CFStringRef)title, NULL);
++}
+ #import "cocoa_opengl.h"
+ 
+ #pragma GCC diagnostic ignored "-Wdeclaration-after-statement"
+@@ -1754,6 +1779,8 @@
+             if ([NSApp isHidden])
+                 [NSApp unhide:nil];
+             wasVisible = [self isVisible];
++            if (!self.parentWindow)
++                winpc_dock_name([self title]);
+ 
+             if (activate)
+                 [controller tryToActivateIgnoringOtherApps:YES];
+@@ -1911,6 +1938,17 @@
+         [controller adjustWindowLevels];
+         [NSApp removeWindowsItem:self];
+ 
++        /* WinPC: like a Windows taskbar button, the Dock icon goes away once the program has no window
++         * shown or minimized (Steam's splash, then only a tray). Checked a moment later so a program that
++         * hides one window and shows the next does not blink in the Dock. */
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
++            if ([NSApp activationPolicy] != NSApplicationActivationPolicyRegular) return;
++            for (NSWindow* w in [NSApp windows])
++                if ([w isKindOfClass:[WineWindow class]] && ([w isVisible] || [w isMiniaturized] || ((WineWindow*)w)->pendingMinimize))
++                    return;
++            [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
++        });
++
+         [queue discardEventsMatchingMask:event_mask_for_type(WINDOW_BROUGHT_FORWARD) |
+                                          event_mask_for_type(WINDOW_GOT_FOCUS) |
+                                          event_mask_for_type(WINDOW_LOST_FOCUS) |
+@@ -3524,6 +3562,8 @@
+         titleString = @"";
+     OnMainThreadAsync(^{
+         [window setTitle:titleString];
++        if ([window isVisible] && !window.parentWindow)
++            winpc_dock_name(titleString);
+         if ([window isOrderedIn] && ![window isExcludedFromWindowsMenu])
+             [NSApp changeWindowsItem:window title:titleString filename:NO];
+     });

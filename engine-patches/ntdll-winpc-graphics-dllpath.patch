@@ -1,0 +1,46 @@
+--- loader.c.orig	2026-12-17 15:58:05
++++ ../engine-src/sources/wine/dlls/ntdll/unix/loader.c	2026-12-17 15:58:05
+@@ -399,13 +399,21 @@
+ static void set_dll_path(void)
+ {
+     char *p, *path = getenv( "WINEDLLPATH" );
++    char *gfx = getenv( "WINPC_GRAPHICS_DLLPATH" );  /* WinPC Engine: graphics translator dirs, searched first */
+     int i, count = 0;
+ 
+     if (path) for (p = path, count = 1; *p; p++) if (*p == ':') count++;
++    if (gfx) for (p = gfx, count++; *p; p++) if (*p == ':') count++;
+ 
+     dll_paths = malloc( (count + 2) * sizeof(*dll_paths) );
+     count = 0;
+ 
++    if (gfx)
++    {
++        gfx = strdup( gfx );
++        for (p = strtok( gfx, ":" ); p; p = strtok( NULL, ":" )) dll_paths[count++] = strdup( p );
++        free( gfx );
++    }
+     if (!build_dir) dll_paths[count++] = dll_dir;
+ 
+     if (path)
+@@ -2189,21 +2197,6 @@
+     hook(localtime, my_localtime);
+ #endif
+ 
+-    /* CW Hack 24067 */
+-    {
+-        void *cxcompatdb = NULL;
+-        char *name = NULL;
+-
+-        asprintf( &name, "%s/cxcompatdb.so", ntdll_dir );
+-        if (name)
+-        {
+-            cxcompatdb = dlopen( name, RTLD_LOCAL | RTLD_LAZY );
+-            if (!cxcompatdb)
+-                WARN( "error loading cxcompatdb.so: %s\n", dlerror() );
+-            free(name);
+-        }
+-    }
+-
+     server_init_process_done();
+ }
+ 

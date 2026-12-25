@@ -1,0 +1,44 @@
+--- a/dlls/ntdll/unix/env.c	2026-12-18 20:49:23
++++ b/dlls/ntdll/unix/env.c	2026-12-18 20:49:40
+@@ -2050,6 +2050,7 @@
+ #define WINPC_D3D11 2
+ #define WINPC_D3D9  4
+ #define WINPC_CEF   8
++#define WINPC_PE32  16  /* 32-bit program: D3DMetal has no i386 DLLs */
+ 
+ /* WinPC Engine 2.0: decides per process, at start, from rules or from the program itself.
+  * Order: this computer's rules (WinPC app / user profiles) > the engine's rules > computer-wide fixed
+@@ -2090,10 +2091,13 @@
+ 
+         if (auto_gfx)
+         {
+-            if (flags & WINPC_D3D12) strcpy( graphics, "d3dmetal" );
+-            else if (flags & WINPC_D3D11) strcpy( graphics, "dxmt" );
++            /* D3DMetal is 64-bit only: 32-bit DX10-12 programs go to DXMT, which has both */
++            if ((flags & WINPC_D3D12) && !(flags & WINPC_PE32)) strcpy( graphics, "d3dmetal" );
++            else if (flags & (WINPC_D3D11 | WINPC_D3D12)) strcpy( graphics, "dxmt" );
+             /* DXVK-macOS has no d3d9 and neither D3DMetal nor DXMT do: the engine's own wined3d */
+             else if (flags & WINPC_D3D9) strcpy( graphics, "wined3d" );
++            /* 32-bit, D3D loaded at run time: the default (D3DMetal) has no i386 DLLs, DXMT does */
++            else if (flags & WINPC_PE32) strcpy( graphics, "dxmt" );
+         }
+         /* Chromium Embedded apps (launchers, stores): their sandbox and GPU process fail under the engine */
+         if (!ret && (flags & WINPC_CEF))
+@@ -2178,7 +2182,7 @@
+     opt = lfanew + 24;
+     switch (*(USHORT *)(buf + opt))
+     {
+-    case 0x10b: dirs = opt + 96; break;   /* PE32 */
++    case 0x10b: dirs = opt + 96; flags |= WINPC_PE32; break;   /* PE32 */
+     case 0x20b: dirs = opt + 112; break;  /* PE32+ */
+     default: return 0;
+     }
+@@ -2227,7 +2231,7 @@
+                 if (snprintf( path, sizeof(path), "%s/%s", dir, name ) >= (int)sizeof(path)) continue;
+                 if ((sfd = open( path, O_RDONLY )) < 0) continue;
+                 count++;
+-                flags |= winpc_pe_file( sfd, NULL, 1 ) & ~WINPC_CEF;
++                flags |= winpc_pe_file( sfd, NULL, 1 ) & ~(WINPC_CEF | WINPC_PE32);
+                 close( sfd );
+             }
+         }

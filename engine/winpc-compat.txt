@@ -1,0 +1,3 @@
+# WinPC Engine compat rules: <exe name><TAB><arguments appended when it starts>
+# Steam client UI (Chromium): its sandbox and GPU process do not work under the engine.
+steamwebhelper.exe	--no-sandbox --in-process-gpu --disable-gpu

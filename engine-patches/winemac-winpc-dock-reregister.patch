@@ -1,0 +1,21 @@
+--- a/dlls/winemac.drv/cocoa_app.m	2026-12-18 05:05:55
++++ b/dlls/winemac.drv/cocoa_app.m	2026-12-18 05:05:55
+@@ -345,6 +345,18 @@
+                 }
+             }
+ 
++            /* WinPC: the bundle under winetemp is reused across runs and its Info.plist/InfoPlist.strings are
++             * rewritten each start; LaunchServices keeps the old record, so the Dock showed "<exe>.exe".
++             * Re-register once before the Dock tile appears so it reads the program's display name. */
++            {
++                static dispatch_once_t registered;
++                dispatch_once(&registered, ^{
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wdeprecated-declarations"
++                    LSRegisterURL((CFURLRef)[[NSBundle mainBundle] bundleURL], true);
++#pragma clang diagnostic pop
++                });
++            }
+             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+ 
+             if (activateIfTransformed)

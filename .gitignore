@@ -1,0 +1,17 @@
+.DS_Store
+*.app
+*.zip
+*.tar.xz
+*.dmg
+tools/*.exe
+tools/*.pdb
+tools/*.log
+tools/*.dxvk-cache
+engine-src/
+engine/build/
+engine/dist/
+engine/deps/
+engine/*.log
+engine/build-engine.out
+theme/out/
+theme/t/

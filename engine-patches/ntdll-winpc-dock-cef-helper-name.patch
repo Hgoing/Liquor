@@ -1,0 +1,49 @@
+--- a/dlls/ntdll/unix/loader.c	2026-12-18 05:07:54
++++ b/dlls/ntdll/unix/loader.c	2026-12-18 05:07:54
+@@ -669,11 +669,11 @@
+  * takes the Dock icon of whatever Mac app claims .exe files (e.g. an installed CrossOver). */
+ /* The program's own name from its version resource (ProductName, else FileDescription) as UTF-8,
+  * like the Windows taskbar shows it. Headers and the version block only (pread). */
+-static BOOL winpc_product_name( const char *file, char *out, size_t outsize )
++static BOOL winpc_product_name( const char *file, const char *only_key, char *out, size_t outsize )
+ {
+     unsigned char buf[4096], *sec, vi[16384];
+     unsigned int lfanew, dirs, nsec, rsrc_rva, rsrc_off = 0, k, i, depth, off, data_rva, data_off = 0, size;
+-    const char *keys[] = { "ProductName", "FileDescription" };
++    const char *keys[] = { only_key ? only_key : "ProductName", only_key ? only_key : "FileDescription" };
+     ssize_t got;
+     int fd = open( file, O_RDONLY );
+     BOOL ret = FALSE;
+@@ -797,8 +797,30 @@
+         xml[n] = 0;
+         /* Dock name: the program's own product name (Windows taskbar style), else the exe name */
+         /* (not for the engine's own programs: their version resource just says "Wine") */
+-        if (image_unix && !strstr( image_unix, "/drive_c/windows/" ) && winpc_product_name( image_unix, title, sizeof(title) ))
+-            show = title;
++        if (image_unix && !strstr( image_unix, "/drive_c/windows/" ))
++        {
++            char company[256], cef[PATH_MAX], *dir_end;
++            const char *parent = getenv( "WINPC_DOCK_NAME" ), *parent_co = getenv( "WINPC_DOCK_COMPANY" );
++            BOOL has_co = winpc_product_name( image_unix, "CompanyName", company, sizeof(company) );
++
++            /* a CEF helper of the same vendor (steamwebhelper under steam.exe) is part of its parent
++             * program, as Windows groups it under the parent's taskbar button: take the parent's name */
++            snprintf( cef, sizeof(cef), "%s", image_unix );
++            if (parent && parent_co && has_co && !strcmp( company, parent_co ) && (dir_end = strrchr( cef, '/' )) &&
++                snprintf( dir_end + 1, cef + sizeof(cef) - dir_end - 1, "libcef.dll" ) < cef + sizeof(cef) - dir_end - 1 &&
++                !access( cef, F_OK ))
++            {
++                snprintf( title, sizeof(title), "%s", parent );
++                show = title;
++            }
++            else if (winpc_product_name( image_unix, NULL, title, sizeof(title) ))
++                show = title;
++            if (show == title && has_co)   /* children (and their children) can inherit this name */
++            {
++                setenv( "WINPC_DOCK_NAME", title, 1 );
++                setenv( "WINPC_DOCK_COMPANY", company, 1 );
++            }
++        }
+         fprintf( f, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\n"
+                  "<key>CFBundleExecutable</key><string>%s</string>\n"
+                  "<key>CFBundleIconFile</key><string>winpc</string>\n"

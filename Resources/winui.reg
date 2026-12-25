@@ -1,0 +1,98 @@
+Windows Registry Editor Version 5.00
+
+; Liquor look: Wine light theme + Windows 11 light colors, ClearType, Korean/Latin UI font replacements.
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\ThemeManager]
+"ThemeActive"="1"
+"DllName"="C:\\windows\\resources\\themes\\liquor\\liquor.msstyles"
+"ColorName"="Blue"
+"SizeName"="NormalSize"
+
+[HKEY_CURRENT_USER\Control Panel\Desktop]
+"FontSmoothing"="2"
+"FontSmoothingType"=dword:00000002
+"FontSmoothingGamma"=dword:00000578
+"FontSmoothingOrientation"=dword:00000001
+
+[HKEY_CURRENT_USER\Control Panel\Colors]
+"ActiveBorder"="180 180 180"
+"ActiveTitle"="255 255 255"
+"AppWorkSpace"="171 171 171"
+"Background"="0 103 192"
+"ButtonAlternateFace"="0 0 0"
+"ButtonDkShadow"="160 160 160"
+"ButtonFace"="243 243 243"
+"ButtonHilight"="255 255 255"
+"ButtonLight"="243 243 243"
+"ButtonShadow"="204 204 204"
+"ButtonText"="0 0 0"
+"GradientActiveTitle"="255 255 255"
+"GradientInactiveTitle"="243 243 243"
+"GrayText"="109 109 109"
+"Hilight"="0 103 192"
+"HilightText"="255 255 255"
+"HotTrackingColor"="0 103 192"
+"InactiveBorder"="243 243 243"
+"InactiveTitle"="243 243 243"
+"InactiveTitleText"="109 109 109"
+"InfoText"="0 0 0"
+"InfoWindow"="255 255 255"
+"Menu"="249 249 249"
+"MenuBar"="243 243 243"
+"MenuHilight"="0 103 192"
+"MenuText"="0 0 0"
+"Scrollbar"="240 240 240"
+"TitleText"="0 0 0"
+"Window"="255 255 255"
+"WindowFrame"="160 160 160"
+"WindowText"="0 0 0"
+
+[HKEY_CURRENT_USER\Software\Wine]
+"Version"="win11"
+
+[HKEY_CURRENT_USER\Software\Wine\Fonts\Replacements]
+"MS Shell Dlg"="Apple SD Gothic Neo"
+"MS Shell Dlg 2"="Apple SD Gothic Neo"
+"Tahoma"="Apple SD Gothic Neo"
+"Segoe UI"="Apple SD Gothic Neo"
+"Malgun Gothic"="Apple SD Gothic Neo"
+"맑은 고딕"="Apple SD Gothic Neo"
+"Gulim"="Apple SD Gothic Neo"
+"굴림"="Apple SD Gothic Neo"
+"Dotum"="Apple SD Gothic Neo"
+"돋움"="Apple SD Gothic Neo"
+"Batang"="AppleMyungjo"
+"바탕"="AppleMyungjo"
+"Gungsuh"="AppleMyungjo"
+"궁서"="AppleMyungjo"
+"MS Gothic"="Hiragino Sans"
+"MS PGothic"="Hiragino Sans"
+"MS UI Gothic"="Hiragino Sans"
+"ＭＳ ゴシック"="Hiragino Sans"
+"ＭＳ Ｐゴシック"="Hiragino Sans"
+"Meiryo"="Hiragino Sans"
+"Meiryo UI"="Hiragino Sans"
+"メイリオ"="Hiragino Sans"
+"Yu Gothic"="Hiragino Sans"
+"Yu Gothic UI"="Hiragino Sans"
+"游ゴシック"="Hiragino Sans"
+"MS Mincho"="Hiragino Mincho ProN"
+"MS PMincho"="Hiragino Mincho ProN"
+"ＭＳ 明朝"="Hiragino Mincho ProN"
+"ＭＳ Ｐ明朝"="Hiragino Mincho ProN"
+"Yu Mincho"="Hiragino Mincho ProN"
+"游明朝"="Hiragino Mincho ProN"
+
+; CrossOver leftovers shown in the engine settings
+[-HKEY_CURRENT_USER\Software\Wine\AppDefaults\cxcplinfo.exe]
+[-HKEY_CURRENT_USER\Software\Wine\AppDefaults\cxmklnk.exe]
+[-HKEY_CURRENT_USER\Software\Wine\AppDefaults\cxwget.exe]
+[-HKEY_CURRENT_USER\Software\Wine\AppDefaults\winewrapper.exe]
+[-HKEY_CURRENT_USER\Software\CrossOver]
+[-HKEY_LOCAL_MACHINE\Software\CodeWeavers]
+; WinPC lists programs itself: no Mac menu/launcher files from installers
+[HKEY_CURRENT_USER\Software\Wine\DllOverrides]
+"winemenubuilder.exe"=""
+; Gamepad single-input on macOS: keep SDL2 active and disable raw IOHID to prevent double inputs
+[HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\winebus]
+"Enable SDL"=dword:00000001
+"DisableHidraw"=dword:00000001

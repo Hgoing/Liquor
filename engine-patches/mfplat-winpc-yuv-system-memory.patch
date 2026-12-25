@@ -1,0 +1,41 @@
+--- a/dlls/mfplat/sample.c	2026-12-18 05:39:04
++++ b/dlls/mfplat/sample.c	2026-12-18 20:49:23
+@@ -1359,7 +1359,13 @@
+                 IDirect3DSurface9_Release(surface);
+             }
+         }
+-        else if (service->d3d11_device)
++        /* WinPC: every graphics translator here runs on Metal, which has no YUV video textures: DXMT returns
++         * an error, D3DMetal aborts the process (Metal validation assert). Keep YUV frames in system memory. */
++        else if (service->d3d11_device && allocator->frame_desc.dxgi_format != DXGI_FORMAT_NV12
++                && allocator->frame_desc.dxgi_format != DXGI_FORMAT_P010 && allocator->frame_desc.dxgi_format != DXGI_FORMAT_P016
++                && allocator->frame_desc.dxgi_format != DXGI_FORMAT_YUY2 && allocator->frame_desc.dxgi_format != DXGI_FORMAT_420_OPAQUE
++                && allocator->frame_desc.dxgi_format != DXGI_FORMAT_AYUV && allocator->frame_desc.dxgi_format != DXGI_FORMAT_Y210
++                && allocator->frame_desc.dxgi_format != DXGI_FORMAT_Y410 && allocator->frame_desc.dxgi_format != DXGI_FORMAT_NV11)
+         {
+             D3D11_TEXTURE2D_DESC desc = { 0 };
+             ID3D11Texture2D *texture;
+@@ -1378,12 +1384,23 @@
+             else if (desc.Usage == D3D11_USAGE_STAGING)
+                 desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE | D3D11_CPU_ACCESS_READ;
+             desc.MiscFlags = allocator->frame_desc.miscflags;
++            /* WinPC: Metal translators have no video-decoder binding or cross-process sharing */
++            desc.BindFlags &= ~D3D11_BIND_DECODER;
++            desc.MiscFlags &= ~(D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX | D3D11_RESOURCE_MISC_SHARED_NTHANDLE);
+ 
+             if (SUCCEEDED(hr = ID3D11Device_CreateTexture2D(service->d3d11_device, &desc, NULL, &texture)))
+             {
+                 hr = MFCreateDXGISurfaceBuffer(&IID_ID3D11Texture2D, (IUnknown *)texture, 0, FALSE, &buffer);
+                 ID3D11Texture2D_Release(texture);
+             }
++            else
++            {
++                /* WinPC: the Metal translators (DXMT, D3DMetal) have no NV12/YUV textures. Hand out
++                 * system-memory frames instead of failing video playback; players upload them themselves. */
++                WARN("CreateTexture2D(format %#x) failed, hr %#lx; using system memory.\n", desc.Format, hr);
++                hr = MFCreate2DMediaBuffer(allocator->frame_desc.width, allocator->frame_desc.height,
++                        allocator->frame_desc.d3d9_format, FALSE, &buffer);
++            }
+         }
+         else
+         {

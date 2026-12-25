@@ -1,0 +1,15 @@
+--- a/dlls/mountmgr.sys/diskarb.c	2026-12-17 21:56:14
++++ b/dlls/mountmgr.sys/diskarb.c	2026-12-17 21:56:14
+@@ -216,7 +216,11 @@
+ 
+ void run_diskarbitration_loop(void)
+ {
+-    DASessionRef session = DASessionCreate( NULL );
++    DASessionRef session;
++
++    /* WinPC: a computer that only shares Downloads gets no Mac disks (USB, DMG) as drives */
++    if (getenv( "WINPC_NO_HOST_DRIVES" )) return;
++    session = DASessionCreate( NULL );
+ 
+     if (!session) return;
+ 

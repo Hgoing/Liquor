@@ -1,0 +1,19 @@
+# WinPC Engine patch: Korean IME composition visibility & Korean-mode key handling
+# Applied to:
+#   - dlls/winemac.drv/macdrv_cocoa.h, cocoa_window.m:
+#       Track marked-text state atomically via macdrv_has_marked_text().
+#   - dlls/winemac.drv/cocoa_app.m:
+#       Bypass IME in macdrv_using_input_method() while cursor clipping is active (3D games).
+#   - dlls/winemac.drv/keyboard.c:
+#       In macdrv_ImeProcessKey(): honor WINPC_NO_IME=1; bypass IME for Ctrl/Alt shortcuts;
+#       bypass non-character control/navigation/function keys when no composition is active.
+#   - dlls/ntdll/unix/env.c:
+#       Support `<exe>\tno_ime=1|0` in winpc-compat.txt (sets WINPC_NO_IME in PEB + Unix env).
+#   - dlls/win32u/imm.c:
+#       Treat empty comp_str/result_str (L"") as absent so Backspace clears composition cleanly.
+#   - dlls/imm32/ime.c:
+#       Emit WM_IME_STARTCOMPOSITION before WM_IME_COMPOSITION and WM_IME_ENDCOMPOSITION after;
+#       position/size the Wine IME popup at caret (GetCaretPos fallback, guard empty CFS_RECT)
+#       BEFORE ShowWindow/RedrawWindow; update popup on GCS_RESULTSTR transitions too.
+#   - dlls/user32/edit.c, dlls/comctl32/edit.c:
+#       Forward WM_IME_SETCONTEXT to DefWindowProcW and refresh composition caret rect on WM_IME_COMPOSITION.

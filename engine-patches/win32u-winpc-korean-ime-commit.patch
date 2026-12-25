@@ -1,0 +1,35 @@
+--- a/dlls/win32u/imm.c	2026-12-18 04:41:32
++++ b/dlls/win32u/imm.c	2026-12-18 04:41:32
+@@ -466,8 +466,31 @@
+     }
+     else
+     {
++        struct ime_update *prev = data->update;
++
+         update->scan = data->ime_process_scan;
+-        free( data->update );
++        /* WinPC: one key can give two updates (Korean: commit "안" + start "ㄴ"). Keep the earlier
++         * result text in front of the new one instead of dropping it, else only the last syllable lands. */
++        if (prev && prev->result_str)
++        {
++            UINT prev_len = wcslen( prev->result_str ), new_len = update->result_str ? wcslen( update->result_str ) : 0;
++            struct ime_update *merged;
++
++            if ((merged = malloc( offsetof(struct ime_update, buffer[comp_len + prev_len + new_len + 1]) )))
++            {
++                merged->cursor_pos = update->cursor_pos;
++                merged->vkey = update->vkey;
++                merged->scan = update->scan;
++                merged->comp_str = comp_str ? memcpy( merged->buffer, comp_str, comp_len * sizeof(WCHAR) ) : NULL;
++                merged->result_str = merged->buffer + comp_len;
++                memcpy( merged->result_str, prev->result_str, prev_len * sizeof(WCHAR) );
++                if (new_len) memcpy( merged->result_str + prev_len, update->result_str, new_len * sizeof(WCHAR) );
++                merged->result_str[prev_len + new_len] = 0;
++                free( update );
++                update = merged;
++            }
++        }
++        free( prev );
+         data->update = update;
+     }
+ }

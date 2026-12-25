@@ -1,0 +1,15 @@
+--- a/dlls/win32u/sysparams.c	2026-12-18 22:13:00
++++ b/dlls/win32u/sysparams.c	2026-12-18 22:13:00
+@@ -159,7 +159,11 @@
+ static UINT64 monitor_update_serial;
+ static pthread_mutex_t display_lock = PTHREAD_MUTEX_INITIALIZER;
+ 
+-static BOOL emulate_modeset;
++/* WinPC: on by default. A game's resolution change never touches the Mac display: the driver would switch
++ * the real mode and capture every display, which breaks screen sharing (iPad via Screens: picture cut to a
++ * quarter, cropped, lagging) and other windows. The game gets the mode it asked for (Proton does the same).
++ * "EmulateModeset"="n" in HKCU\Software\Wine\X11 Driver turns it off. */
++static BOOL emulate_modeset = TRUE;
+ BOOL decorated_mode = TRUE;
+ UINT64 thunk_lock_callback = 0;
+ 

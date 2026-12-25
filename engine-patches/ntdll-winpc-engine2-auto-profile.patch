@@ -1,0 +1,244 @@
+--- a/dlls/ntdll/unix/env.c	2026-12-17 23:01:53
++++ b/dlls/ntdll/unix/env.c	2026-12-17 23:10:54
+@@ -1930,7 +1930,7 @@
+  *
+  * Build process parameters from scratch, for processes without a parent.
+  */
+-static WCHAR *winpc_compat_args( const WCHAR *image, USHORT image_bytes );
++static WCHAR *winpc_compat_args( const WCHAR *image, USHORT image_bytes, WCHAR **env, SIZE_T *env_pos, SIZE_T *env_size );
+ 
+ static RTL_USER_PROCESS_PARAMETERS *build_initial_params( void **module )
+ {
+@@ -1986,7 +1986,10 @@
+     }
+     else
+     {
+-        WCHAR *extra = winpc_compat_args( image, wcslen( image ) * sizeof(WCHAR) );  /* graphics rule only */
++        WCHAR *extra;
++        env_pos--;  /* reopen the block for the per-program cache variables */
++        extra = winpc_compat_args( image, wcslen( image ) * sizeof(WCHAR), &env, &env_pos, &env_size );  /* no args: argv is rebuilt */
++        env[env_pos++] = 0;
+         free( extra );
+         rebuild_argv();
+     }
+@@ -2040,8 +2043,18 @@
+ /* WinPC Engine compat rules: <data_dir>/winpc-compat.txt, lines "<exe name>\t<args to append>"
+  * (case-insensitive name, '#' comments). Returns " <args>" as a malloc'd WCHAR string, or NULL. */
+ static WCHAR *winpc_compat_file( const char *path, const char *name, char *graphics, size_t graphics_size );
++static unsigned int winpc_pe_flags( const WCHAR *image, size_t len );
++static void winpc_cache_vars( const char *name, WCHAR **env, SIZE_T *env_pos, SIZE_T *env_size );
+ 
+-static WCHAR *winpc_compat_args( const WCHAR *image, USHORT image_bytes )
++#define WINPC_D3D12 1
++#define WINPC_D3D11 2
++#define WINPC_D3D9  4
++#define WINPC_CEF   8
++
++/* WinPC Engine 2.0: decides per process, at start, from rules or from the program itself.
++ * Order: this computer's rules (WinPC app / user profiles) > the engine's rules > computer-wide fixed
++ * graphics > what the program's PE imports (and its own DLLs next to it) say. */
++static WCHAR *winpc_compat_args( const WCHAR *image, USHORT image_bytes, WCHAR **env, SIZE_T *env_pos, SIZE_T *env_size )
+ {
+     char path[4096], name[1024], graphics[64] = "";
+     const char *prefix = getenv( "WINEPREFIX" );
+@@ -2070,8 +2083,188 @@
+         if (!ret) ret = more;
+         else free( more );
+     }
++    {
++        const char *fixed = getenv( "WINPC_GRAPHICS" );
++        BOOL auto_gfx = !graphics[0] && (!fixed || !*fixed || !strcmp( fixed, "auto" ));
++        unsigned int flags = (auto_gfx || !ret) ? winpc_pe_flags( image, image_bytes / sizeof(WCHAR) ) : 0;
++
++        if (auto_gfx)
++        {
++            if (flags & WINPC_D3D12) strcpy( graphics, "d3dmetal" );
++            else if (flags & WINPC_D3D11) strcpy( graphics, "dxmt" );
++            /* DXVK-macOS has no d3d9 and neither D3DMetal nor DXMT do: the engine's own wined3d */
++            else if (flags & WINPC_D3D9) strcpy( graphics, "wined3d" );
++        }
++        /* Chromium Embedded apps (launchers, stores): their sandbox and GPU process fail under the engine */
++        if (!ret && (flags & WINPC_CEF))
++        {
++            static const char cef[] = " --no-sandbox --in-process-gpu --disable-gpu";
++            if ((ret = malloc( sizeof(cef) * sizeof(WCHAR) )))
++                for (n = 0; n < (int)sizeof(cef); n++) ret[n] = (unsigned char)cef[n];
++        }
++    }
+     if (graphics[0]) winpc_set_graphics( graphics );
++    /* Retina computers: DXMT games render at 1x and MetalFX scales to the 2x window (the app sets
++     * WINPC_METALFX with Retina; DPI stays the same for every process, as winemac needs) */
++    if (env && getenv( "WINPC_METALFX" ) && !getenv( "DXMT_METALFX_SPATIAL_SWAPCHAIN" ))
++    {
++        const char *fixed = getenv( "WINPC_GRAPHICS" );
++        if (graphics[0] ? !strcmp( graphics, "dxmt" ) : (fixed && !strcmp( fixed, "dxmt" )))
++        {
++            static const WCHAR mfxW[] = {'D','X','M','T','_','M','E','T','A','L','F','X','_','S','P','A','T','I','A','L','_',
++                                         'S','W','A','P','C','H','A','I','N'};
++            static const WCHAR oneW[] = {'1',0};
++            set_env_var( env, env_pos, env_size, mfxW, ARRAY_SIZE(mfxW), oneW );
++            setenv( "DXMT_METALFX_SPATIAL_SWAPCHAIN", "1", 1 );
++        }
++    }
++    if (env) winpc_cache_vars( name, env, env_pos, env_size );
+     return ret;
++}
++
++/* Shader caches per program: $WINPC_CACHE_ROOT/<dxvk|dxmt>/<exe name>. Set in the Windows environment
++ * (DXVK: \\?\unix\ path, the computer has no drive for Mac folders outside Downloads; DXMT: plain
++ * Unix path, its PE side passes it to winemetal.so) and in the Unix one. The root never changes, so children never nest under a parent. */
++static void winpc_cache_vars( const char *name, WCHAR **env, SIZE_T *env_pos, SIZE_T *env_size )
++{
++    static const char *vars[] = { "DXVK_STATE_CACHE_PATH", "DXMT_SHADER_CACHE_PATH" };
++    static const char *subs[] = { "dxvk", "dxmt" };
++    const char *root = getenv( "WINPC_CACHE_ROOT" );
++    unsigned int v, i, k;
++
++    if (!name[0] || strchr( name, '/' ) || !root || root[0] != '/') return;
++    for (v = 0; v < ARRAY_SIZE(vars); v++)
++    {
++        char base[4096], dir[4096];
++        WCHAR varW[32], *val;
++        int len;
++
++        if (snprintf( base, sizeof(base), "%s/%s", root, subs[v] ) >= (int)sizeof(base)) continue;
++        if (snprintf( dir, sizeof(dir), "%s/%s", base, name ) >= (int)sizeof(dir)) continue;
++        mkdir( root, 0755 );
++        mkdir( base, 0755 );
++        mkdir( dir, 0755 );
++        setenv( vars[v], dir, 1 );
++        if (!(val = malloc( (strlen( dir ) + 10) * sizeof(WCHAR) ))) continue;
++        /* DXVK opens the file itself (Windows path); DXMT hands the value to its Unix side as is */
++        k = v == 0 ? 8 : 0;
++        for (i = 0; i < k; i++) val[i] = (WCHAR)"\\\\?\\unix"[i];   /* \\?\unix */
++        len = ntdll_umbstowcs( dir, strlen( dir ), val + k, strlen( dir ) + 1 );
++        if (len < 0) { free( val ); continue; }
++        val[k + len] = 0;
++        if (k) for (i = k; val[i]; i++) if (val[i] == '/') val[i] = '\\';
++        for (i = 0; vars[v][i]; i++) varW[i] = vars[v][i];
++        set_env_var( env, env_pos, env_size, varW, i, val );
++        free( val );
++    }
++}
++
++/* Reads a PE file's import and delay-import names (pread, headers only). Adds WINPC_* flags for
++ * graphics/CEF libraries; with siblings, also looks one level into the program's own DLLs next to it
++ * (UnityPlayer.dll, engine modules). */
++static unsigned int winpc_pe_file( int fd, const char *dir, int depth )
++{
++    unsigned char buf[4096];
++    unsigned int flags = 0, d, k, nsec, rva[2], lfanew, opt, dirs;
++    ssize_t got = pread( fd, buf, sizeof(buf), 0 );
++    unsigned char *nt, *sec;
++    unsigned int count = 0;
++
++    if (got < 0x108 || buf[0] != 'M' || buf[1] != 'Z') return 0;
++    lfanew = *(UINT *)(buf + 0x3c);
++    if (lfanew > (size_t)got - 0x108 || memcmp( buf + lfanew, "PE\0\0", 4 )) return 0;
++    nt = buf + lfanew;
++    nsec = *(USHORT *)(nt + 6);
++    opt = lfanew + 24;
++    switch (*(USHORT *)(buf + opt))
++    {
++    case 0x10b: dirs = opt + 96; break;   /* PE32 */
++    case 0x20b: dirs = opt + 112; break;  /* PE32+ */
++    default: return 0;
++    }
++    k = *(UINT *)(buf + dirs - 4);  /* NumberOfRvaAndSizes */
++    if (dirs + 14 * 8 > (size_t)got) return 0;
++    rva[0] = k > 1 ? *(UINT *)(buf + dirs + 1 * 8) : 0;     /* imports */
++    rva[1] = k > 13 ? *(UINT *)(buf + dirs + 13 * 8) : 0;   /* delay imports */
++    sec = nt + 24 + *(USHORT *)(nt + 20);
++    if (sec > buf + got) return 0;
++    if (sec + nsec * 40 > buf + got) nsec = (buf + got - sec) / 40;
++
++#define RVA2OFF(r, off) do { off = 0; for (k = 0; k < nsec; k++) { \
++        UINT va = *(UINT *)(sec + k * 40 + 12), vs = *(UINT *)(sec + k * 40 + 8), raw = *(UINT *)(sec + k * 40 + 20); \
++        if ((r) >= va && (r) < va + (vs ? vs : *(UINT *)(sec + k * 40 + 16))) { off = (r) - va + raw; break; } } } while (0)
++
++    for (d = 0; d < 2; d++)
++    {
++        unsigned int size = d ? 32 : 20, name_at = d ? 4 : 12, off, i;
++        if (!rva[d]) continue;
++        RVA2OFF( rva[d], off );
++        if (!off) continue;
++        for (i = 0; i < 512; i++)
++        {
++            unsigned char desc[32];
++            char name[64];
++            unsigned int noff, nrva;
++            ssize_t nlen;
++
++            if (pread( fd, desc, size, off + i * size ) != size) break;
++            nrva = *(UINT *)(desc + name_at);
++            if (!nrva) break;
++            if (d && !(*(UINT *)desc & 1)) continue;  /* old VA-based delay descriptor */
++            RVA2OFF( nrva, noff );
++            if (!noff || (nlen = pread( fd, name, sizeof(name) - 1, noff )) <= 0) continue;
++            name[nlen] = 0;
++            for (k = 0; name[k]; k++) if (name[k] >= 'A' && name[k] <= 'Z') name[k] += 'a' - 'A';
++            if (!strcmp( name, "d3d12.dll" )) flags |= WINPC_D3D12;
++            else if (!strcmp( name, "d3d11.dll" ) || !strncmp( name, "d3d10", 5 )) flags |= WINPC_D3D11;
++            else if (!strcmp( name, "d3d9.dll" )) flags |= WINPC_D3D9;
++            else if (!strcmp( name, "libcef.dll" )) flags |= WINPC_CEF;
++            else if (depth == 0 && dir && count < 16 && !strchr( name, '/' ))
++            {
++                char path[4096];
++                int sfd;
++                /* ponytail: one level, 16 DLLs; deeper engine plugin trees are left to rules */
++                if (snprintf( path, sizeof(path), "%s/%s", dir, name ) >= (int)sizeof(path)) continue;
++                if ((sfd = open( path, O_RDONLY )) < 0) continue;
++                count++;
++                flags |= winpc_pe_file( sfd, NULL, 1 ) & ~WINPC_CEF;
++                close( sfd );
++            }
++        }
++    }
++#undef RVA2OFF
++    return flags;
++}
++
++static unsigned int winpc_pe_flags( const WCHAR *image, size_t len )
++{
++    static const WCHAR prefixW[] = {'\\','?','?','\\'};
++    UNICODE_STRING nt;
++    OBJECT_ATTRIBUTES attr;
++    WCHAR *buf;
++    char *unix_name = NULL, *slash;
++    unsigned int flags = 0, start = 0;
++    size_t i;
++    int fd;
++
++    /* the engine's own Windows programs never need it */
++    for (i = 0; i + 9 <= len; i++)
++        if (!wcsnicmp( image + i, u"\\windows\\", 9 )) return 0;
++    if (!(buf = malloc( (len + 5) * sizeof(WCHAR) ))) return 0;
++    if (len < 1 || image[0] != '\\') { memcpy( buf, prefixW, sizeof(prefixW) ); start = 4; }
++    memcpy( buf + start, image, len * sizeof(WCHAR) );
++    buf[start + len] = 0;
++    init_unicode_string( &nt, buf );
++    InitializeObjectAttributes( &attr, &nt, OBJ_CASE_INSENSITIVE, 0, NULL );
++    if (!nt_to_unix_file_name( &attr, &unix_name, FILE_OPEN ) && (fd = open( unix_name, O_RDONLY )) >= 0)
++    {
++        if ((slash = strrchr( unix_name, '/' ))) *slash = 0;
++        flags = winpc_pe_file( fd, slash ? unix_name : NULL, 0 );
++        close( fd );
++    }
++    free( unix_name );
++    free( buf );
++    return flags;
+ }
+ 
+ /* One rules file: first args line for name is returned; first "graphics=" line fills graphics if still empty. */
+@@ -2147,7 +2340,10 @@
+     is_prefix_bootstrap = !!find_env_var( env, env_pos, bootstrapW, ARRAY_SIZE(bootstrapW) );
+     env[env_pos++] = 0;
+ 
+-    extra = winpc_compat_args( (WCHAR *)((char *)(info + 1) + info->curdir_len + info->dllpath_len), info->imagepath_len );
++    env_pos--;  /* reopen the block for the per-program cache variables */
++    extra = winpc_compat_args( (WCHAR *)((char *)(info + 1) + info->curdir_len + info->dllpath_len), info->imagepath_len,
++                               &env, &env_pos, &env_size );
++    env[env_pos++] = 0;
+     if (extra) extra_len = wcslen( extra );
+     /* CommandLine.Length is a USHORT: drop the rule rather than overflow it */
+     if (extra && info->cmdline_len + extra_len * sizeof(WCHAR) > 0xfffc)

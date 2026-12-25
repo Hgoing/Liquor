@@ -1,0 +1,83 @@
+--- env.c.orig	2026-12-17 16:50:17
++++ ../engine-src/sources/wine/dlls/ntdll/unix/env.c	2026-12-17 16:50:51
+@@ -2029,7 +2029,41 @@
+     return params;
+ }
+ 
++
++/* WinPC Engine compat rules: <data_dir>/winpc-compat.txt, lines "<exe name>\t<args to append>"
++ * (case-insensitive name, '#' comments). Returns " <args>" as a malloc'd WCHAR string, or NULL. */
++static WCHAR *winpc_compat_args( const WCHAR *image, USHORT image_bytes )
++{
++    char path[4096], line[1024], name[260];
++    const WCHAR *end = image + image_bytes / sizeof(WCHAR), *base = image, *p;
++    WCHAR *ret = NULL;
++    FILE *f;
++    int n = 0;
+ 
++    if (!data_dir) return NULL;
++    for (p = image; p < end; p++) if (*p == '\\' || *p == '/') base = p + 1;
++    for (p = base; p < end && n < (int)sizeof(name) - 1; p++) name[n++] = (*p < 128) ? tolower( (char)*p ) : '?';
++    name[n] = 0;
++    snprintf( path, sizeof(path), "%s/winpc-compat.txt", data_dir );
++    if (!(f = fopen( path, "r" ))) return NULL;
++    while (!ret && fgets( line, sizeof(line), f ))
++    {
++        char *tab = strchr( line, '\t' ), *q;
++        size_t i, len;
++        if (line[0] == '#' || !tab) continue;
++        *tab++ = 0;
++        for (q = line; *q; q++) *q = tolower( *q );
++        if (strcmp( line, name )) continue;
++        len = strcspn( tab, "\r\n" );
++        if (!(ret = malloc( (len + 2) * sizeof(WCHAR) ))) break;
++        ret[0] = ' ';
++        for (i = 0; i < len; i++) ret[i + 1] = (unsigned char)tab[i];
++        ret[len + 1] = 0;
++    }
++    fclose( f );
++    return ret;
++}
++
+ /*************************************************************************
+  *		init_startup_info
+  */
+@@ -2042,6 +2076,8 @@
+     RTL_USER_PROCESS_PARAMETERS *params = NULL;
+     struct startup_info_data *info;
+     USHORT machine;
++    WCHAR *extra = NULL;  /* WinPC compat rule */
++    size_t extra_len = 0;
+ 
+     if (!startup_info_size)
+     {
+@@ -2070,7 +2106,11 @@
+     is_prefix_bootstrap = !!find_env_var( env, env_pos, bootstrapW, ARRAY_SIZE(bootstrapW) );
+     env[env_pos++] = 0;
+ 
++    extra = winpc_compat_args( (WCHAR *)((char *)(info + 1) + info->curdir_len + info->dllpath_len), info->imagepath_len );
++    if (extra) extra_len = wcslen( extra );
++
+     size = (sizeof(*params)
++            + (extra ? info->cmdline_len + (extra_len + 1) * sizeof(WCHAR) : 0)
+             + MAX_PATH * sizeof(WCHAR)  /* curdir */
+             + info->dllpath_len + sizeof(WCHAR)
+             + info->imagepath_len + sizeof(WCHAR)
+@@ -2129,6 +2169,17 @@
+         dst += (info->runtime_len + 1) / sizeof(WCHAR);
+     }
+     assert( (char *)src == (char *)info + info_size );
++
++    if (extra)  /* command line + rule args, in the space reserved above */
++    {
++        memcpy( dst, params->CommandLine.Buffer, params->CommandLine.Length );
++        memcpy( (char *)dst + params->CommandLine.Length, extra, (extra_len + 1) * sizeof(WCHAR) );
++        params->CommandLine.Buffer = dst;
++        params->CommandLine.Length += extra_len * sizeof(WCHAR);
++        params->CommandLine.MaximumLength = params->CommandLine.Length + sizeof(WCHAR);
++        dst += params->CommandLine.MaximumLength / sizeof(WCHAR);
++        free( extra );
++    }
+ 
+     params->Environment = dst;
+     params->EnvironmentSize = env_pos * sizeof(WCHAR);

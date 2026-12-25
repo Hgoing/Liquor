@@ -1,0 +1,9 @@
+GNU LESSER GENERAL PUBLIC LICENSE
+Version 2.1, February 1999
+
+`theme/` and `Resources/liquor.msstyles` are derived from Wine's `light.msstyles`
+theme (Copyright the Wine project authors) and are licensed under the GNU Lesser
+General Public License v2.1 or later (LGPL-2.1-or-later).
+
+Full license text: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+Upstream Wine source: https://gitlab.winehq.org/wine/wine

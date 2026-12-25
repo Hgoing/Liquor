@@ -1,0 +1,11 @@
+--- a/dlls/win32u/font.c	2026-12-18 20:49:23
++++ b/dlls/win32u/font.c	2026-12-18 20:49:23
+@@ -2388,7 +2388,7 @@
+ /* realized font objects */
+ 
+ #define FIRST_FONT_HANDLE 1
+-#define MAX_FONT_HANDLES  256
++#define MAX_FONT_HANDLES  4096   /* WinPC: 256 ran out in Steam/CEF (CJK fallbacks), text vanished */
+ 
+ struct font_handle_entry
+ {

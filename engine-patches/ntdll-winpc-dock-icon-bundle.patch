@@ -1,0 +1,100 @@
+--- a/dlls/ntdll/unix/loader.c	2026-12-17 18:28:44
++++ b/dlls/ntdll/unix/loader.c	2026-12-17 22:03:33
+@@ -637,11 +637,11 @@
+  */
+ static char *create_tempdir(const char *wineloader_path)
+ {
+-    char *str, *tempdir = malloc(MAX_PATH);
++    char *str, *tempdir = malloc(PATH_MAX);
+     struct stat st;
+     size_t n;
+ 
+-    if (!confstr(_CS_DARWIN_USER_TEMP_DIR, tempdir, MAX_PATH))
++    if (!confstr(_CS_DARWIN_USER_TEMP_DIR, tempdir, PATH_MAX))
+         goto fail;
+ 
+     if (stat(wineloader_path, &st))
+@@ -650,9 +650,9 @@
+     if (!asprintf(&str, "/winetemp-%llu-%llu-%lu-%lu/", st.st_ino, st.st_size, st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec))
+         goto fail;
+ 
+-    n = strlcat(tempdir, str, MAX_PATH);
++    n = strlcat(tempdir, str, PATH_MAX);
+     free(str);
+-    if (n >= MAX_PATH)
++    if (n >= PATH_MAX)
+         goto fail;
+ 
+     /* mkdir may fail if the directory already exists but that's ok */
+@@ -664,7 +664,61 @@
+     return NULL;
+ }
+ 
++
++/* WinPC: put the link in a tiny <name>.app bundle with the WinPC icon. A bare "<name>.exe" file
++ * takes the Dock icon of whatever Mac app claims .exe files (e.g. an installed CrossOver). */
++static BOOL winpc_make_bundle( char *path, const char *exe_name )
++{
++    char file[PATH_MAX], tmp[PATH_MAX], xml[1024], *slash;
++    size_t i, n = 0;
++    FILE *f;
+ 
++    if (strlcat( path, exe_name, PATH_MAX ) >= PATH_MAX || strlcat( path, ".app/Contents", PATH_MAX ) >= PATH_MAX)
++        return FALSE;
++    if (snprintf( file, sizeof(file), "%s", path ) >= (int)sizeof(file) || !(slash = strrchr( file, '/' ))) return FALSE;
++    *slash = 0;
++    mkdir( file, 0700 );                        /* <name>.app */
++    mkdir( path, 0700 );                        /* Contents */
++    snprintf( file, sizeof(file), "%s/MacOS", path );
++    mkdir( file, 0700 );
++    snprintf( file, sizeof(file), "%s/Resources", path );
++    mkdir( file, 0700 );
++    if (data_dir)
++    {
++        char icon[PATH_MAX];
++        if (snprintf( icon, sizeof(icon), "%s/winpc.icns", data_dir ) < (int)sizeof(icon) &&
++            snprintf( file, sizeof(file), "%s/Resources/winpc.icns", path ) < (int)sizeof(file) &&
++            access( file, F_OK ) && link( icon, file ))
++            symlink( icon, file );
++    }
++    snprintf( file, sizeof(file), "%s/Info.plist", path );
++    /* processes of the same name start together (steamwebhelper): write a private temp file, then rename,
++     * so nobody ever sees a half-written Info.plist. Rewritten each start so older bundles get current keys. */
++    if (snprintf( tmp, sizeof(tmp), "%s.%d.tmp", file, (int)getpid() ) < (int)sizeof(tmp)
++        && (f = fopen( tmp, "w" )))
++    {
++        for (i = 0; exe_name[i] && n < sizeof(xml) - 8; i++)  /* XML-escape the name */
++        {
++            const char *e = exe_name[i] == '&' ? "&amp;" : exe_name[i] == '<' ? "&lt;" : exe_name[i] == '>' ? "&gt;" : NULL;
++            if (e) { strcpy( xml + n, e ); n += strlen( e ); }
++            else xml[n++] = exe_name[i];
++        }
++        xml[n] = 0;
++        fprintf( f, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\n"
++                 "<key>CFBundleExecutable</key><string>%s</string>\n"
++                 "<key>CFBundleIconFile</key><string>winpc</string>\n"
++                 "<key>CFBundleName</key><string>%s</string>\n"
++                 "<key>CFBundlePackageType</key><string>APPL</string>\n"
++                 "<key>NSHighResolutionCapable</key><true/>\n"
++                 /* start without a Dock icon; winemac turns the process into a regular app when it shows a
++                  * window, like a Windows taskbar button (helpers and background processes stay hidden) */
++                 "<key>LSUIElement</key><true/>\n"
++                 "</dict></plist>\n", xml, xml );
++        if (fclose( f ) || rename( tmp, file )) unlink( tmp );
++    }
++    return strlcat( path, "/MacOS/", PATH_MAX ) < PATH_MAX;
++}
++
+ static char *create_preloader_link(const char *wineloader_path, const char *exe_name)
+ {
+     struct stat st;
+@@ -673,7 +727,8 @@
+     if (!linkpath)
+         return NULL;
+ 
+-    if (strlcat(linkpath, exe_name, MAX_PATH) >= MAX_PATH)
++    if (!winpc_make_bundle( linkpath, exe_name )) goto fail;
++    if (strlcat(linkpath, exe_name, PATH_MAX) >= PATH_MAX)
+         goto fail;
+ 
+     /* If the link already exists, use it (if it's in this dir, it points to the right place). */

@@ -1,0 +1,14 @@
+--- a/dlls/mountmgr.sys/diskarb.c	2026-12-18 21:16:20
++++ b/dlls/mountmgr.sys/diskarb.c	2026-12-18 21:16:52
+@@ -218,8 +218,9 @@
+ {
+     DASessionRef session;
+ 
+-    /* WinPC: a computer that only shares Downloads gets no Mac disks (USB, DMG) as drives */
+-    if (getenv( "WINPC_NO_HOST_DRIVES" )) return;
++    /* WinPC: a computer never sees the Mac's disks unless asked (was opt-in via WINPC_NO_HOST_DRIVES, which
++     * programs started outside the app did not get) */
++    if (!getenv( "WINPC_ALLOW_HOST_DRIVES" )) return;
+     session = DASessionCreate( NULL );
+ 
+     if (!session) return;

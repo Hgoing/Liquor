@@ -1,0 +1,210 @@
+--- a/dlls/ntdll/unix/loader.c	2026-12-18 03:24:26
++++ b/dlls/ntdll/unix/loader.c	2026-12-18 03:25:13
+@@ -667,9 +667,100 @@
+ 
+ /* WinPC: put the link in a tiny <name>.app bundle with the WinPC icon. A bare "<name>.exe" file
+  * takes the Dock icon of whatever Mac app claims .exe files (e.g. an installed CrossOver). */
+-static BOOL winpc_make_bundle( char *path, const char *exe_name )
++/* The program's own name from its version resource (ProductName, else FileDescription) as UTF-8,
++ * like the Windows taskbar shows it. Headers and the version block only (pread). */
++static BOOL winpc_product_name( const char *file, char *out, size_t outsize )
+ {
+-    char file[PATH_MAX], tmp[PATH_MAX], xml[1024], *slash;
++    unsigned char buf[4096], *sec, vi[16384];
++    unsigned int lfanew, dirs, nsec, rsrc_rva, rsrc_off = 0, k, i, depth, off, data_rva, data_off = 0, size;
++    const char *keys[] = { "ProductName", "FileDescription" };
++    ssize_t got;
++    int fd = open( file, O_RDONLY );
++    BOOL ret = FALSE;
++
++    if (fd < 0) return FALSE;
++    got = pread( fd, buf, sizeof(buf), 0 );
++    if (got < 0x108 || buf[0] != 'M' || buf[1] != 'Z') goto done;
++    lfanew = *(UINT *)(buf + 0x3c);
++    if (lfanew > (size_t)got - 0x108 || memcmp( buf + lfanew, "PE\0\0", 4 )) goto done;
++    switch (*(USHORT *)(buf + lfanew + 24))
++    {
++    case 0x10b: dirs = lfanew + 24 + 96; break;
++    case 0x20b: dirs = lfanew + 24 + 112; break;
++    default: goto done;
++    }
++    if (dirs + 3 * 8 > (size_t)got || *(UINT *)(buf + dirs - 4) < 3) goto done;
++    rsrc_rva = *(UINT *)(buf + dirs + 2 * 8);
++    nsec = *(USHORT *)(buf + lfanew + 6);
++    sec = buf + lfanew + 24 + *(USHORT *)(buf + lfanew + 20);
++    if (!rsrc_rva || sec > buf + got) goto done;
++    if (sec + nsec * 40 > buf + got) nsec = (buf + got - sec) / 40;
++#define RVA2OFF(r, o) do { o = 0; for (k = 0; k < nsec; k++) { \
++        UINT va = *(UINT *)(sec + k * 40 + 12), vs = *(UINT *)(sec + k * 40 + 8), raw = *(UINT *)(sec + k * 40 + 20); \
++        if ((r) >= va && (r) < va + (vs ? vs : *(UINT *)(sec + k * 40 + 16))) { o = (r) - va + raw; break; } } } while (0)
++    RVA2OFF( rsrc_rva, rsrc_off );
++    if (!rsrc_off) goto done;
++    /* type RT_VERSION (16) -> first name -> first language -> data entry */
++    for (depth = 0, off = 0; depth < 3; depth++)
++    {
++        unsigned char dir[16], ent[8];
++        unsigned int n, want = depth == 0 ? 16 : ~0u, next = 0;
++        if (pread( fd, dir, 16, rsrc_off + off ) != 16) goto done;
++        n = *(USHORT *)(dir + 12) + *(USHORT *)(dir + 14);
++        for (i = 0; i < n && i < 256; i++)
++        {
++            if (pread( fd, ent, 8, rsrc_off + off + 16 + i * 8 ) != 8) goto done;
++            if (want != ~0u && *(UINT *)ent != want) continue;
++            next = *(UINT *)(ent + 4);
++            break;
++        }
++        if (!next) goto done;
++        if (depth < 2 && !(next & 0x80000000)) goto done;
++        off = next & 0x7fffffff;
++    }
++    {
++        unsigned char de[16];
++        if (pread( fd, de, 16, rsrc_off + off ) != 16) goto done;
++        data_rva = *(UINT *)de;
++        size = *(UINT *)(de + 4);
++        RVA2OFF( data_rva, data_off );
++        if (!data_off) goto done;
++        if (size > sizeof(vi)) size = sizeof(vi);
++        if ((got = pread( fd, vi, size, data_off )) <= 0) goto done;
++    }
++#undef RVA2OFF
++    /* String entries: UTF-16 key, padding to 4 bytes, UTF-16 value */
++    for (k = 0; k < 2 && !ret; k++)
++    {
++        size_t klen = strlen( keys[k] ), p;
++        for (p = 0; p + (klen + 1) * 2 <= (size_t)got && !ret; p += 2)
++        {
++            size_t q, o = 0;
++            for (q = 0; q < klen; q++) if (vi[p + q * 2] != (unsigned char)keys[k][q] || vi[p + q * 2 + 1]) break;
++            if (q < klen || vi[p + klen * 2] || vi[p + klen * 2 + 1]) continue;
++            q = (p + (klen + 1) * 2 + 3) & ~3;   /* value starts 4-byte aligned in the block */
++            for (; q + 1 < (size_t)got; q += 2)
++            {
++                unsigned int c = vi[q] | (vi[q + 1] << 8);
++                if (!c) break;
++                if (c < 0x80) { if (o + 1 >= outsize) break; out[o++] = c; }
++                else if (c < 0x800) { if (o + 2 >= outsize) break; out[o++] = 0xc0 | (c >> 6); out[o++] = 0x80 | (c & 0x3f); }
++                else if (c < 0xd800 || c > 0xdfff) { if (o + 3 >= outsize) break; out[o++] = 0xe0 | (c >> 12); out[o++] = 0x80 | ((c >> 6) & 0x3f); out[o++] = 0x80 | (c & 0x3f); }
++            }
++            while (o && out[o - 1] == ' ') o--;
++            out[o] = 0;
++            ret = o > 0;
++        }
++    }
++done:
++    close( fd );
++    return ret;
++}
++
++static BOOL winpc_make_bundle( char *path, const char *exe_name, const char *image_unix )
++{
++    char file[PATH_MAX], tmp[PATH_MAX], xml[1024], title[512], title_xml[1024], *slash;
++    const char *show = exe_name;
+     size_t i, n = 0;
+     FILE *f;
+ 
+@@ -704,6 +795,17 @@
+             else xml[n++] = exe_name[i];
+         }
+         xml[n] = 0;
++        /* Dock name: the program's own product name (Windows taskbar style), else the exe name */
++        /* (not for the engine's own programs: their version resource just says "Wine") */
++        if (image_unix && !strstr( image_unix, "/drive_c/windows/" ) && winpc_product_name( image_unix, title, sizeof(title) ))
++            show = title;
++        for (i = 0, n = 0; show[i] && n < sizeof(title_xml) - 8; i++)
++        {
++            const char *e = show[i] == '&' ? "&amp;" : show[i] == '<' ? "&lt;" : show[i] == '>' ? "&gt;" : NULL;
++            if (e) { strcpy( title_xml + n, e ); n += strlen( e ); }
++            else title_xml[n++] = show[i];
++        }
++        title_xml[n] = 0;
+         fprintf( f, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\n"
+                  "<key>CFBundleExecutable</key><string>%s</string>\n"
+                  "<key>CFBundleIconFile</key><string>winpc</string>\n"
+@@ -713,13 +815,13 @@
+                  /* start without a Dock icon; winemac turns the process into a regular app when it shows a
+                   * window, like a Windows taskbar button (helpers and background processes stay hidden) */
+                  "<key>LSUIElement</key><true/>\n"
+-                 "</dict></plist>\n", xml, xml );
++                 "</dict></plist>\n", xml, title_xml );
+         if (fclose( f ) || rename( tmp, file )) unlink( tmp );
+     }
+     return strlcat( path, "/MacOS/", PATH_MAX ) < PATH_MAX;
+ }
+ 
+-static char *create_preloader_link(const char *wineloader_path, const char *exe_name)
++static char *create_preloader_link(const char *wineloader_path, const char *exe_name, const char *image_unix)
+ {
+     struct stat st;
+     char *linkpath = create_tempdir(wineloader_path);
+@@ -727,7 +829,7 @@
+     if (!linkpath)
+         return NULL;
+ 
+-    if (!winpc_make_bundle( linkpath, exe_name )) goto fail;
++    if (!winpc_make_bundle( linkpath, exe_name, image_unix )) goto fail;
+     if (strlcat(linkpath, exe_name, PATH_MAX) >= PATH_MAX)
+         goto fail;
+ 
+@@ -751,7 +853,8 @@
+     char *app_name = extract_exe_name(image_path);
+     if (app_name)
+     {
+-        char *preloader_path = create_preloader_link(*wineloader_path, app_name);
++        const char *image_unix = image_path[0] == '/' ? image_path : getenv( "WINPC_IMAGE_UNIX" );
++        char *preloader_path = create_preloader_link(*wineloader_path, app_name, image_unix);
+         if (preloader_path)
+         {
+             free(*wineloader_path);
+--- a/dlls/ntdll/unix/process.c	2026-12-18 03:24:26
++++ b/dlls/ntdll/unix/process.c	2026-12-18 03:24:35
+@@ -834,6 +834,7 @@
+     const char *loader = NULL;
+     char *image_path_name_a;
+     int image_path_name_len;
++    char *winpc_image_unix = NULL;
+ 
+     if (!is_win64 ^ !is_child_64bit) loader = get_alternate_loader( &wineloader );
+ 
+@@ -849,11 +850,33 @@
+     if (send_to_cx_loader(loader, params, socketfd, stdin_fd, stdout_fd,
+                           winedebug, pe_info, wineloader))
+         goto done;
++
++    /* WinPC: Unix path of the program, for its Dock bundle name (resolved here: the server is reachable) */
++    {
++        static const WCHAR prefixW[] = {'\\','?','?','\\'};
++        USHORT len = params->ImagePathName.Length / sizeof(WCHAR);
++        WCHAR *buf = malloc( (len + 5) * sizeof(WCHAR) );
++        UNICODE_STRING nt;
++        OBJECT_ATTRIBUTES attr;
++        unsigned int start = 0;
++
++        if (buf)
++        {
++            if (!len || params->ImagePathName.Buffer[0] != '\\') { memcpy( buf, prefixW, sizeof(prefixW) ); start = 4; }
++            memcpy( buf + start, params->ImagePathName.Buffer, len * sizeof(WCHAR) );
++            buf[start + len] = 0;
++            init_unicode_string( &nt, buf );
++            InitializeObjectAttributes( &attr, &nt, OBJ_CASE_INSENSITIVE, 0, NULL );
++            if (nt_to_unix_file_name( &attr, &winpc_image_unix, FILE_OPEN )) winpc_image_unix = NULL;
++            free( buf );
++        }
++    }
+ 
+     if (!(pid = fork()))  /* child */
+     {
+         if (!(pid = fork()))  /* grandchild */
+         {
++            if (winpc_image_unix) setenv( "WINPC_IMAGE_UNIX", winpc_image_unix, 1 );
+             if ((peb->ProcessParameters && params->ProcessGroupId != peb->ProcessParameters->ProcessGroupId) ||
+                 params->ConsoleHandle == CONSOLE_HANDLE_ALLOC ||
+                 params->ConsoleHandle == CONSOLE_HANDLE_ALLOC_NO_WINDOW ||
+@@ -943,6 +966,7 @@
+ 
+ done: /* CrossOver Hack 10523 */
+     free( wineloader );
++    free( winpc_image_unix );
+     if (stdin_fd != -1 && stdin_fd != 0) close( stdin_fd );
+     if (stdout_fd != -1 && stdout_fd != 1) close( stdout_fd );
+     return status;

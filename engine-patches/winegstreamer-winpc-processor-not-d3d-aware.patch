@@ -1,0 +1,15 @@
+--- a/dlls/winegstreamer/video_processor.c	2026-12-18 20:49:23
++++ b/dlls/winegstreamer/video_processor.c	2026-12-18 20:49:23
+@@ -798,10 +798,10 @@
+ 
+     if (FAILED(hr = MFCreateAttributes(&impl->attributes, 0)))
+         goto failed;
+-    if (FAILED(hr = IMFAttributes_SetUINT32(impl->attributes, &MF_SA_D3D11_AWARE, TRUE)))
++    if (FAILED(hr = IMFAttributes_SetUINT32(impl->attributes, &MF_SA_D3D11_AWARE, FALSE /* WinPC: Metal has no YUV textures */)))
+         goto failed;
+     /* native only has MF_SA_D3D_AWARE on Win7, but it is useful to have in mfreadwrite */
+-    if (FAILED(hr = IMFAttributes_SetUINT32(impl->attributes, &MF_SA_D3D_AWARE, TRUE)))
++    if (FAILED(hr = IMFAttributes_SetUINT32(impl->attributes, &MF_SA_D3D_AWARE, FALSE)))
+         goto failed;
+     if (FAILED(hr = MFCreateAttributes(&impl->output_attributes, 0)))
+         goto failed;

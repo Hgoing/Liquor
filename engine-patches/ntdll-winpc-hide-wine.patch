@@ -1,0 +1,11 @@
+# WinPC Engine patch: hide Wine-identifying dynamic exports when WINPC_HIDE_WINE=1
+# Applied to:
+#   - engine-src/sources/wine/dlls/ntdll/loader.c:
+#       load_global_options() reads WINPC_HIDE_WINE from PEB env;
+#       LdrGetProcedureAddress() returns STATUS_PROCEDURE_NOT_FOUND for
+#       ntdll.dll!{wine_get_version,wine_get_build_id,wine_get_host_version} and
+#       kernel32.dll!{wine_get_unix_file_name,wine_get_dos_file_name} when enabled.
+#   - engine-src/sources/wine/dlls/ntdll/unix/env.c:
+#       winpc_compat_file() parses `<exe>\thide_wine=1|0` from winpc-compat.txt;
+#       winpc_compat_args() injects WINPC_HIDE_WINE into both the Windows PEB env
+#       block (set_env_var) and Unix env so Steam/launcher child processes honor it.

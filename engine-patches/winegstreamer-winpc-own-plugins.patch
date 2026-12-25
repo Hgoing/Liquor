@@ -1,0 +1,38 @@
+--- a/dlls/winegstreamer/unixlib.c	2026-12-18 05:27:57
++++ b/dlls/winegstreamer/unixlib.c	2026-12-18 20:49:23
+@@ -28,6 +28,7 @@
+ #include <stdarg.h>
+ #include <stdio.h>
+ 
++#include <dlfcn.h>
+ #include <gst/gst.h>
+ #include <gst/video/video.h>
+ #include <gst/audio/audio.h>
+@@ -282,6 +283,27 @@
+      * and handle them, or eventually propagate the exceptions to the user.
+      */
+     gst_segtrap_set_enabled(false);
++
++    /* WinPC: always use the engine's own GStreamer plugins (lib/gstreamer next to lib/wine), whoever
++     * started the process (Steam -> game too); the system default path may hold no plugins at all. */
++    {
++        Dl_info info;
++        char dir[4096], *p;
++        if (dladdr( (void *)wg_init_gstreamer, &info ) && info.dli_fname &&
++            snprintf( dir, sizeof(dir), "%s", info.dli_fname ) < (int)sizeof(dir) &&
++            (p = strstr( dir, "/wine/x86_64-unix/" )))
++        {
++            strcpy( p, "/gstreamer/lib/gstreamer-1.0" );
++            setenv( "GST_PLUGIN_SYSTEM_PATH_1_0", dir, 1 );
++            strcpy( p, "/gstreamer/libexec/gstreamer-1.0/gst-plugin-scanner" );
++            setenv( "GST_PLUGIN_SCANNER_1_0", dir, 1 );
++            unsetenv( "GST_PLUGIN_PATH_1_0" );
++            unsetenv( "GST_PLUGIN_PATH" );
++            if (getenv( "WINPC_CACHE_ROOT" ) &&
++                snprintf( dir, sizeof(dir), "%s/gstreamer-registry.bin", getenv( "WINPC_CACHE_ROOT" ) ) < (int)sizeof(dir))
++                setenv( "GST_REGISTRY_1_0", dir, 0 );
++        }
++    }
+ 
+     if (!gst_init_check(&argc, &argv, &err))
+     {

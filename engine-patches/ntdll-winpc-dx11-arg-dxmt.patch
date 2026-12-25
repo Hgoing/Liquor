@@ -1,0 +1,90 @@
+--- a/dlls/ntdll/unix/env.c	2026-12-18 21:16:20
++++ b/dlls/ntdll/unix/env.c	2026-12-18 21:23:54
+@@ -1930,8 +1930,33 @@
+  *
+  * Build process parameters from scratch, for processes without a parent.
+  */
+-static WCHAR *winpc_compat_args( const WCHAR *image, USHORT image_bytes, WCHAR **env, SIZE_T *env_pos, SIZE_T *env_size );
++static WCHAR *winpc_compat_args( const WCHAR *image, USHORT image_bytes, BOOL dx11, WCHAR **env, SIZE_T *env_pos, SIZE_T *env_size );
++
++/* True when one argument asks for D3D11 (-dx11, -d3d11, -force-d3d11, any case): Unreal, Unity and
++ * Source honour these, so the program will not use D3D12 even when it imports it. */
++static BOOL winpc_arg_dx11( const char *a )
++{
++    static const char *names[] = { "-dx11", "-d3d11", "-force-d3d11" };
++    unsigned int i;
++    for (i = 0; i < ARRAY_SIZE(names); i++) if (!strcasecmp( a, names[i] )) return TRUE;
++    return FALSE;
++}
+ 
++static BOOL winpc_cmdline_dx11( const WCHAR *cmd, size_t len )
++{
++    char a[16];
++    size_t i = 0, n;
++    while (i < len)
++    {
++        while (i < len && (cmd[i] == ' ' || cmd[i] == '\t' || cmd[i] == '"')) i++;
++        for (n = 0; i < len && cmd[i] != ' ' && cmd[i] != '\t' && cmd[i] != '"'; i++)
++            if (n < sizeof(a) - 1) a[n++] = cmd[i] < 0x80 ? cmd[i] : '?';
++        a[n] = 0;
++        if (n && winpc_arg_dx11( a )) return TRUE;
++    }
++    return FALSE;
++}
++
+ static RTL_USER_PROCESS_PARAMETERS *build_initial_params( void **module )
+ {
+     static const WCHAR valueW[] = {'1',0};
+@@ -1987,8 +2012,11 @@
+     else
+     {
+         WCHAR *extra;
++        BOOL dx11 = FALSE;
++        int i;
+         env_pos--;  /* reopen the block for the per-program cache variables */
+-        extra = winpc_compat_args( image, wcslen( image ) * sizeof(WCHAR), &env, &env_pos, &env_size );  /* no args: argv is rebuilt */
++        for (i = 1; main_argv[i]; i++) dx11 |= winpc_arg_dx11( main_argv[i] );
++        extra = winpc_compat_args( image, wcslen( image ) * sizeof(WCHAR), dx11, &env, &env_pos, &env_size );  /* no args: argv is rebuilt */
+         env[env_pos++] = 0;
+         free( extra );
+         rebuild_argv();
+@@ -2055,7 +2083,7 @@
+ /* WinPC Engine 2.0: decides per process, at start, from rules or from the program itself.
+  * Order: this computer's rules (WinPC app / user profiles) > the engine's rules > computer-wide fixed
+  * graphics > what the program's PE imports (and its own DLLs next to it) say. */
+-static WCHAR *winpc_compat_args( const WCHAR *image, USHORT image_bytes, WCHAR **env, SIZE_T *env_pos, SIZE_T *env_size )
++static WCHAR *winpc_compat_args( const WCHAR *image, USHORT image_bytes, BOOL dx11, WCHAR **env, SIZE_T *env_pos, SIZE_T *env_size )
+ {
+     char path[4096], name[1024], graphics[64] = "";
+     const char *prefix = getenv( "WINEPREFIX" );
+@@ -2089,10 +2117,12 @@
+         BOOL auto_gfx = !graphics[0] && (!fixed || !*fixed || !strcmp( fixed, "auto" ));
+         unsigned int flags = (auto_gfx || !ret) ? winpc_pe_flags( image, image_bytes / sizeof(WCHAR) ) : 0;
+ 
++        if (!dx11 && ret) dx11 = winpc_cmdline_dx11( ret, wcslen( ret ) );  /* -dx11 from the program's rule */
++
+         if (auto_gfx)
+         {
+             /* D3DMetal is 64-bit only: 32-bit DX10-12 programs go to DXMT, which has both */
+-            if ((flags & WINPC_D3D12) && !(flags & WINPC_PE32)) strcpy( graphics, "d3dmetal" );
++            if ((flags & WINPC_D3D12) && !(flags & WINPC_PE32) && !dx11) strcpy( graphics, "d3dmetal" );
+             else if (flags & (WINPC_D3D11 | WINPC_D3D12)) strcpy( graphics, "dxmt" );
+             /* DXVK-macOS has no d3d9 and neither D3DMetal nor DXMT do: the engine's own wined3d */
+             else if (flags & WINPC_D3D9) strcpy( graphics, "wined3d" );
+@@ -2288,6 +2318,7 @@
+         for (q = line; *q; q++) if (*q >= 'A' && *q <= 'Z') *q += 'a' - 'A';
+         if (strcmp( line, name )) continue;
+         len = strcspn( tab, "\r\n" );
++        if (!strncmp( tab, "locale=", 7 )) continue;  /* applied by the parent at spawn (process.c) */
+         if (!strncmp( tab, "graphics=", 9 ))
+         {
+             if (!graphics[0] && len - 9 < graphics_size) { memcpy( graphics, tab + 9, len - 9 ); graphics[len - 9] = 0; }
+@@ -2346,6 +2377,8 @@
+ 
+     env_pos--;  /* reopen the block for the per-program cache variables */
+     extra = winpc_compat_args( (WCHAR *)((char *)(info + 1) + info->curdir_len + info->dllpath_len), info->imagepath_len,
++                               winpc_cmdline_dx11( (WCHAR *)((char *)(info + 1) + info->curdir_len + info->dllpath_len + info->imagepath_len),
++                                                   info->cmdline_len / sizeof(WCHAR) ),
+                                &env, &env_pos, &env_size );
+     env[env_pos++] = 0;
+     if (extra) extra_len = wcslen( extra );

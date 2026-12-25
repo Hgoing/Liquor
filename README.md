@@ -1,0 +1,97 @@
+# Liquor
+
+**Native macOS Windows PC Manager for Apple Silicon** — powered by a custom-patched Wine 10 engine, automatic per-executable graphics routing, instant APFS snapshots, and CJK/Korean IME polish.
+
+[![macOS 14+ Apple Silicon](https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-black?logo=apple)](https://github.com/Hgoing/Liquor/releases)
+[![Engine](https://img.shields.io/badge/Engine-Wine%2010%20%2B%20DXMT%20%2B%20DXVK-blue)](./engine-patches)
+[![License](https://img.shields.io/badge/License-MIT%20%2F%20LGPL--2.1--or--later-green)](./LICENSE)
+
+---
+
+## Why Liquor?
+
+Liquor treats each Wine prefix as an isolated **Windows PC** whose programs run directly as native macOS windows:
+
+- **Zero-Friction First Run**: Download `Liquor.app` from [Releases](https://github.com/Hgoing/Liquor/releases). On first launch, Liquor automatically downloads and SHA-256-verifies the open-source `LiquorEngine` (Wine 10 + DXMT + DXVK + MoltenVK + SDL2 + GStreamer + Wine Mono/Gecko).
+- **Per-Executable Graphics Routing (Engine-Level)**: Custom `ntdll` patches inspect PE imports at process launch—including child games spawned by Steam—and pick the right translator (`DX10/11 → DXMT`, `DX9 → WineD3D`, optional `DX12 → D3DMetal`, 32-bit guarded away from 64-bit-only translators, `-dx11` flags honored).
+- **Instant APFS Snapshots**: Copy-on-write (`cp -c`) bottle snapshots in under a second with safe rollback before risky installs or runtime patches.
+- **Downloads-Only Isolation**: By default, each Windows PC only sees `C:` (its own drive) and `D:` (`~/Downloads`)—no `Z:` host filesystem exposure or unexpected Mac USB/DMG mounts.
+- **CJK & Korean Input Polish**: Built-in macOS Korean/Japanese font replacements, auto-CP932 locale detection for Japanese visual novels (without interfering with Korean-patched games), immediate IME composition caret tracking, Ctrl/Alt shortcut & 3D cursor-lock IME bypass, plus per-game **Game Keyboard Mode** (`no_ime=1`).
+- **Modern Game Compatibility Defaults**: `ROSETTA_ADVERTISE_AVX=1` (AVX/AVX2/FMA on macOS 15+), `WINE_LARGE_ADDRESS_AWARE=1`, MSync, GStreamer H.264/YUV video playback, SDL2 single-input gamepad mode, Steam `.url` desktop shortcut & icon integration, and smart crash diagnostics (missing DLLs, codecs, CEF sandbox, Steam kernel anti-cheat detection).
+- **Optional Apple GPTK (`D3DMetal`) Import**: Liquor ships **100% open-source** with zero proprietary Apple binaries. Need DirectX 12? Download Apple's official Game Porting Toolkit `.dmg` from Apple Developer and import it in one click under **Graphics → Apple GPTK (D3DMetal)**.
+
+---
+
+## Installation
+
+### Option 1: Prebuilt App (Recommended)
+1. Download `Liquor-1.0.0-macos-arm64.zip` from the [Latest Release](https://github.com/Hgoing/Liquor/releases/latest).
+2. Unzip and move `Liquor.app` to `/Applications` (or `~/Applications`).
+3. If macOS Gatekeeper warns on an ad-hoc signed open-source build:
+   ```sh
+   xattr -cr /Applications/Liquor.app
+   ```
+4. Open **Liquor** and click **Liquor 엔진 자동 다운로드·설치** to fetch the open-source engine automatically.
+
+### Option 2: Build from Source
+Requirements: Apple Silicon Mac, macOS 14+, Xcode Command Line Tools (`swiftc`), and optionally [`zig`](https://ziglang.org) (to cross-compile `tools/iconx.c` for Windows `.exe`/`.lnk` icon extraction).
+
+```sh
+git clone https://github.com/Hgoing/Liquor.git
+cd Liquor
+./build.sh
+open ~/Applications/Liquor.app
+```
+
+To run the built-in self-test suite:
+```sh
+~/Applications/Liquor.app/Contents/MacOS/Liquor --selftest
+```
+
+---
+
+## Optional: Adding Apple D3DMetal (DirectX 12)
+
+Because Apple's Game Porting Toolkit EULA prohibits binary redistribution, Liquor does **not** include `D3DMetal.framework`.
+
+1. Download the official **Game Porting Toolkit** `.dmg` from [Apple Developer](https://developer.apple.com/download/all/).
+2. Open Liquor → **그래픽 (Graphics)** tab → click **Apple GPTK (D3DMetal) DMG 가져오기**.
+3. Select the downloaded `.dmg` (or extracted folder). Liquor validates and copies `D3DMetal.framework`, `libd3dshared.dylib`, and the Wine D3D12 bridge into your local `LiquorEngine`.
+
+---
+
+## Architecture
+
+```text
+Liquor.app (SwiftUI, ARM64)
+├── Sources/
+│   ├── App.swift            # SwiftUI interface, multi-PC manager, shortcut scanner (.lnk/.url/.exe)
+│   ├── Core.swift           # Bottle config, env assembly (AVX2/LAA/MSync/DXMT/DXVK), APFS isolation
+│   ├── EngineManager.swift  # GitHub Releases auto-downloader (SHA-256) & Apple GPTK DMG importer
+│   ├── Diagnose.swift       # Crash log analyzer, winetricks fixer & Steam kernel anti-cheat watcher
+│   ├── Procs.swift          # Per-bottle lsof/ps process, RAM & CPU monitor
+│   ├── Resources.swift      # Symlink-safe disk, shader cache, temp & log cleanup
+│   ├── Snapshots.swift      # APFS clonefile instant bottle snapshots & atomic restore
+│   └── SelfTest.swift       # Automated self-test suite (--selftest)
+├── engine/                  # Wine 10 + x86_64 dependency build & packaging scripts
+├── engine-patches/          # Custom Wine 10 patches (ntdll, winemac.drv, win32u, imm32, mfplat, gstreamer)
+├── theme/                   # LGPL Wine light.msstyles recolored to Windows 11 light
+└── tools/                   # iconx.c (Win32 icon extractor) & smoke test harness
+```
+
+---
+
+## Compatibility & Known Limitations
+
+- **Works well**: Single-player & co-op Steam/DRM-free games (DX9/10/11, plus DX12 with user-imported GPTK), Unity/Unreal Engine titles, indie games, Japanese visual novels (auto Shift-JIS/CP932), and user-mode / server-side anti-cheat titles.
+- **Not supported (macOS Wine architectural limit)**: Online games requiring **Windows Ring-0 kernel anti-cheat drivers**—such as **PUBG** (BattlEye + Zakynthos), **EA SPORTS FC / FIFA 23+** (EA AntiCheat), **FC Online** (Nexon BlackCipher), **Valorant** (Vanguard), **Call of Duty** (RICOCHET), and online matchmaking in kernel-enforced BattlEye/EAC titles—cannot run under Wine on macOS. Liquor automatically detects kernel anti-cheat failures in Steam logs and explains why.
+
+---
+
+## License & Credits
+
+- **Liquor Swift app (`Sources/`)**: [MIT License](./LICENSE).
+- **Wine patches (`engine-patches/`) & Windows 11 light theme (`theme/`, `Resources/liquor.msstyles`)**: [LGPL-2.1-or-later](./theme/LICENSE).
+- Full upstream credits and third-party notices: [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md).
+
+Liquor is an independent open-source project and is not affiliated with CodeWeavers, WineHQ, Valve, Apple, or Microsoft.

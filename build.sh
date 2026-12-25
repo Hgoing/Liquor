@@ -1,0 +1,31 @@
+#!/bin/sh
+# Build Liquor.app into ~/Applications (or OUT_APP=... ./build.sh)
+set -e
+cd "$(dirname "$0")"
+APP="${OUT_APP:-$HOME/Applications/Liquor.app}"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macos14 Sources/*.swift -o "$APP/Contents/MacOS/Liquor"
+cat > "$APP/Contents/Info.plist" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Liquor</string>
+<key>CFBundleDisplayName</key><string>Liquor</string>
+<key>CFBundleIdentifier</key><string>io.github.hgoing.liquor</string>
+<key>CFBundleExecutable</key><string>Liquor</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PL
+if command -v zig >/dev/null 2>&1; then
+  zig cc -target x86_64-windows-gnu -municode tools/iconx.c -o "$APP/Contents/Resources/iconx.exe" -lshell32 -luser32 -lgdi32 -lole32
+  rm -f "$APP/Contents/Resources/iconx.pdb"
+fi
+[ -f Resources/liquor.msstyles ] && cp Resources/liquor.msstyles "$APP/Contents/Resources/liquor.msstyles"
+[ -f AppIcon.icns ] && cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+codesign -s - --force "$APP" >/dev/null 2>&1
+echo "built $APP"

@@ -1,0 +1,17 @@
+--- a/dlls/winegstreamer/video_decoder.c	2026-12-18 05:36:47
++++ b/dlls/winegstreamer/video_decoder.c	2026-12-18 06:02:30
+@@ -1557,9 +1557,12 @@
+         goto failed;
+     if (FAILED(hr = MFCreateAttributes(&decoder->attributes, 16)))
+         goto failed;
++    /* WinPC: not D3D-aware. The Metal translators have no NV12/YUV textures, so GPU output frames can't be
++     * made; players that see a D3D11-aware decoder (Unreal WmfMedia) then expect IMFDXGIBuffer frames and
++     * drop system-memory ones (video never shows). Non-aware makes them take their software path. */
+     if (FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes, &MF_LOW_LATENCY, FALSE))
+-            || FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes, &MF_SA_D3D_AWARE, TRUE))
+-            || FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes, &MF_SA_D3D11_AWARE, TRUE))
++            || FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes, &MF_SA_D3D_AWARE, FALSE))
++            || FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes, &MF_SA_D3D11_AWARE, FALSE))
+             || FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes,
+                     &MFT_DECODER_EXPOSE_OUTPUT_TYPES_IN_NATIVE_ORDER, FALSE)))
+         goto failed;
