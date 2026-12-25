@@ -1,8 +1,8 @@
 cask "liquor" do
   arch arm: "arm64"
 
-  version "1.5.1"
-  sha256 "b59fe0238164fa5236377d5b83ade85309b5d0b86c42e95d633a0af56d4d7934"
+  version "1.5.2"
+  sha256 "b218c2fe5b3537370cb6b3e55e320248c888d323a50d3511b5de1343c30aa836"
 
   url "https://github.com/Hgoing/Liquor/releases/download/v#{version}/Liquor-#{version}-macos-arm64.zip"
   name "Liquor"
