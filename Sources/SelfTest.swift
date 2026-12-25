@@ -402,6 +402,101 @@ func selfTest() -> Never {
     check(EngineManager.findGPTKLibRoot(in: "\(t)/gptk") == fakeGPTK && EngineManager.findGPTKLibRoot(in: t) == nil,
           "engine: Apple GPTK redist/lib 구조 감지")
 
+    // Static PE32/PE32+ parser & compatibility preflight (mirrors ntdll/unix/env.c)
+    func makeSyntheticPE(is32Bit: Bool, imports: [String]) -> Data {
+        func putU16(_ d: inout Data, _ off: Int, _ v: UInt16) {
+            d[off] = UInt8(v & 0xFF); d[off + 1] = UInt8((v >> 8) & 0xFF)
+        }
+        func putU32(_ d: inout Data, _ off: Int, _ v: UInt32) {
+            d[off] = UInt8(v & 0xFF); d[off + 1] = UInt8((v >> 8) & 0xFF)
+            d[off + 2] = UInt8((v >> 16) & 0xFF); d[off + 3] = UInt8((v >> 24) & 0xFF)
+        }
+        var d = Data(count: 0x600)
+        d[0] = 0x4D; d[1] = 0x5A // MZ
+        let lfanew = 0x80
+        putU32(&d, 0x3C, UInt32(lfanew))
+        d[lfanew] = 0x50; d[lfanew + 1] = 0x45 // PE\0\0
+        putU16(&d, lfanew + 6, 1) // NumberOfSections = 1
+        let optSize: UInt16 = is32Bit ? 0xE0 : 0xF0
+        putU16(&d, lfanew + 20, optSize)
+        let opt = lfanew + 24
+        putU16(&d, opt, is32Bit ? 0x10B : 0x20B)
+        let dirs = opt + (is32Bit ? 96 : 112)
+        putU32(&d, dirs - 4, 16) // NumberOfRvaAndSizes
+        putU32(&d, dirs + 8, 0x1000) // Import Directory RVA -> section .rdata at VA 0x1000, raw 0x200
+        let sec = opt + Int(optSize)
+        putU32(&d, sec + 8, 0x400)  // VirtualSize
+        putU32(&d, sec + 12, 0x1000) // VirtualAddress
+        putU32(&d, sec + 16, 0x400) // SizeOfRawData
+        putU32(&d, sec + 20, 0x200) // PointerToRawData
+        var nameCursor = 0x300
+        for (idx, dll) in imports.enumerated() {
+            let descOff = 0x200 + idx * 20
+            let nameRVA = UInt32(0x1000 + (nameCursor - 0x200))
+            putU32(&d, descOff + 12, nameRVA)
+            let bytes = Array(dll.utf8) + [0]
+            for (bIdx, b) in bytes.enumerated() { d[nameCursor + bIdx] = b }
+            nameCursor += bytes.count
+        }
+        return d
+    }
+
+    let peDir = "\(t)/pe"
+    try! fm.createDirectory(atPath: peDir, withIntermediateDirectories: true)
+    let dx12Exe = "\(peDir)/dx12_64.exe"
+    let dx12Exe32 = "\(peDir)/dx12_32.exe"
+    let dx9Exe = "\(peDir)/old_dx9.exe"
+    let cefExe = "\(peDir)/launcher.exe"
+    let unityDir = "\(peDir)/unity"
+    try! fm.createDirectory(atPath: unityDir, withIntermediateDirectories: true)
+    let unityExe = "\(unityDir)/MyUnity.exe"
+    let unityDll = "\(unityDir)/UnityPlayer.dll"
+    let badExe = "\(peDir)/corrupt.exe"
+
+    try! makeSyntheticPE(is32Bit: false, imports: ["KERNEL32.dll", "d3d12.dll"]).write(to: URL(fileURLWithPath: dx12Exe))
+    try! makeSyntheticPE(is32Bit: true, imports: ["d3d12.dll"]).write(to: URL(fileURLWithPath: dx12Exe32))
+    try! makeSyntheticPE(is32Bit: true, imports: ["d3d9.dll"]).write(to: URL(fileURLWithPath: dx9Exe))
+    try! makeSyntheticPE(is32Bit: false, imports: ["libcef.dll"]).write(to: URL(fileURLWithPath: cefExe))
+    try! makeSyntheticPE(is32Bit: false, imports: ["UnityPlayer.dll"]).write(to: URL(fileURLWithPath: unityExe))
+    try! makeSyntheticPE(is32Bit: false, imports: ["d3d11.dll"]).write(to: URL(fileURLWithPath: unityDll))
+    try! Data("not a PE".utf8).write(to: URL(fileURLWithPath: badExe))
+
+    let pf12Ready = PEInspector.preflight(for: dx12Exe, prefix: t, pcBackend: "auto", d3dmetalReady: true, pcDefaultLocale: "default", pcHideWine: false, pcNoIME: false, profile: nil)
+    let pf12Fallback = PEInspector.preflight(for: dx12Exe, prefix: t, pcBackend: "auto", d3dmetalReady: false, pcDefaultLocale: "default", pcHideWine: false, pcNoIME: false, profile: nil)
+    let pf12Dx11Arg = PEInspector.preflight(for: dx12Exe, prefix: t, pcBackend: "auto", d3dmetalReady: false, pcDefaultLocale: "default", pcHideWine: false, pcNoIME: false, profile: Profile(graphics: nil, args: "-dx11", locale: nil, hideWine: nil, noIME: nil))
+    let pf32 = PEInspector.preflight(for: dx12Exe32, prefix: t, pcBackend: "auto", d3dmetalReady: true, pcDefaultLocale: "default", pcHideWine: false, pcNoIME: false, profile: nil)
+    let pf9 = PEInspector.preflight(for: dx9Exe, prefix: t, pcBackend: "auto", d3dmetalReady: true, pcDefaultLocale: "default", pcHideWine: false, pcNoIME: false, profile: nil)
+    let pfCef = PEInspector.preflight(for: cefExe, prefix: t, pcBackend: "auto", d3dmetalReady: true, pcDefaultLocale: "default", pcHideWine: false, pcNoIME: false, profile: nil)
+    let pfUnity = PEInspector.preflight(for: unityExe, prefix: t, pcBackend: "auto", d3dmetalReady: true, pcDefaultLocale: "default", pcHideWine: false, pcNoIME: false, profile: nil)
+
+    check(pf12Ready.resolvedBackend == "d3dmetal" && !pf12Ready.needsD3DMetalWarning && pf12Ready.pe?.is32Bit == false,
+          "pe: 64비트 d3d12.dll (D3DMetal 설치) → d3dmetal 자동 라우팅")
+    check(pf12Fallback.resolvedBackend == "dxmt" && pf12Fallback.needsD3DMetalWarning,
+          "pe: 64비트 d3d12.dll (D3DMetal 미설치) → dxmt 폴백 및 경고")
+    check(pf12Dx11Arg.resolvedBackend == "dxmt" && !pf12Dx11Arg.needsD3DMetalWarning,
+          "pe: -dx11 지정 시 d3d12.dll도 dxmt 라우팅·경고 없음")
+    check(pf32.resolvedBackend == "dxmt" && pf32.pe?.is32Bit == true,
+          "pe: 32비트 PE32 → D3DMetal 제외하고 dxmt 자동 라우팅")
+    check(pf9.resolvedBackend == "wined3d" && pf9.pe?.importsD3D9 == true,
+          "pe: d3d9.dll → wined3d 자동 라우팅")
+    check(pfCef.autoCEFArgs && pfCef.pe?.importsCEF == true,
+          "pe: libcef.dll → CEF 안전 옵션 자동 적용 감지")
+    check(pfUnity.resolvedBackend == "dxmt" && pfUnity.pe?.importsD3D11 == true,
+          "pe: 형제 DLL(UnityPlayer.dll → d3d11.dll) 1단계 재귀 탐색")
+    check(PEInspector.inspect(exePath: badExe) == nil,
+          "pe: 손상·비PE 파일 안전 무시")
+
+    let acEacDir = "\(peDir)/eacgame", acPubgDir = "\(peDir)/pubggame"
+    try! fm.createDirectory(atPath: acEacDir, withIntermediateDirectories: true)
+    try! fm.createDirectory(atPath: acPubgDir, withIntermediateDirectories: true)
+    fm.createFile(atPath: "\(acEacDir)/Game.exe", contents: Data())
+    fm.createFile(atPath: "\(acEacDir)/EasyAntiCheat_EOS.exe", contents: Data())
+    fm.createFile(atPath: "\(acPubgDir)/TslGame_BE.exe", contents: Data())
+    check(PEInspector.detectAntiCheat(exePath: "\(acEacDir)/Game.exe") == .offlineOnly(name: "Easy Anti-Cheat", suggestedArg: "-noeac")
+          && PEInspector.detectAntiCheat(exePath: "\(acPubgDir)/TslGame_BE.exe") == .unsupportedKernel(name: "BattlEye + Krafton Zakynthos")
+          && PEInspector.detectAntiCheat(exePath: dx9Exe) == .clear,
+          "preflight: 게임 폴더 안티치트 사전 점검(EAC 오프라인 · PUBG 커널 불가 · 일반 정상)")
+
     print(fails == 0 ? "selftest ok" : "selftest FAILED: \(fails)")
     exit(fails == 0 ? 0 : 1)
 }

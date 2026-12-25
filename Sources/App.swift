@@ -56,6 +56,10 @@ final class PC: ObservableObject {
     @Published var pcs: [String] = []
     @Published var icons: [String: NSImage] = [:]   // app path -> its Windows icon
     @Published var profiles: [String: Profile] = [:]
+    @Published var preflights: [String: AppPreflight] = [:]
+    @Published var selectedAppPath: String? = nil
+    @Published var adhocPreflight: AppPreflight? = nil
+    @Published var isolated = true
     @Published var usage: BottleUsage = .empty
     @Published var storage: StorageReport = .empty
     @Published var storageLoading = false
@@ -141,6 +145,7 @@ final class PC: ObservableObject {
     func reload() {
         engineReady = EngineManager.isEngineInstalled()
         d3dmetalReady = EngineManager.isD3DMetalInstalled()
+        isolated = !isolationPending(prefix: bottle)
         pcs = pcNames()
         current = pcName
         prepareEngine()
@@ -207,8 +212,50 @@ final class PC: ObservableObject {
             items.append(AppItem(id: p, name: ((p as NSString).lastPathComponent as NSString).deletingPathExtension, path: p, pinned: true))
         }
         apps = items.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        if let sel = selectedAppPath, !apps.contains(where: { $0.path == sel }) { selectedAppPath = nil }
         loadIcons()
+        refreshPreflights()
         DispatchQueue.global().async { writeCompatRules() }
+    }
+
+    /// Runs static PE32/PE32+ import and compatibility preflight for all listed apps off the main thread.
+    func refreshPreflights() {
+        let items = apps
+        let prefix = bottle, pc = pcName
+        let curBackend = backend, hasD3DM = d3dmetalReady, curLocale = defaultLocale
+        let curHide = hideWine, curNoIME = noIME, profs = profiles
+        DispatchQueue.global(qos: .utility).async {
+            var out: [String: AppPreflight] = [:]
+            for item in items {
+                let exe = PC.exeName(item.path)
+                let prof = exe.flatMap { profs[$0] }
+                out[item.path] = PEInspector.preflight(
+                    for: item.path, prefix: prefix, pcBackend: curBackend,
+                    d3dmetalReady: hasD3DM, pcDefaultLocale: curLocale,
+                    pcHideWine: curHide, pcNoIME: curNoIME, profile: prof
+                )
+            }
+            DispatchQueue.main.async {
+                guard pcName == pc else { return }
+                self.preflights = out
+            }
+        }
+    }
+
+    /// Inspects any executable or shortcut on disk before launching it.
+    func inspectExternalExe(_ path: String) {
+        let prefix = bottle, curBackend = backend, hasD3DM = d3dmetalReady
+        let curLocale = defaultLocale, curHide = hideWine, curNoIME = noIME, profs = profiles
+        DispatchQueue.global(qos: .userInitiated).async {
+            let exe = PC.exeName(path)
+            let prof = exe.flatMap { profs[$0] }
+            let pf = PEInspector.preflight(
+                for: path, prefix: prefix, pcBackend: curBackend,
+                d3dmetalReady: hasD3DM, pcDefaultLocale: curLocale,
+                pcHideWine: curHide, pcNoIME: curNoIME, profile: prof
+            )
+            DispatchQueue.main.async { self.adhocPreflight = pf }
+        }
     }
 
     /// Windows icons of the listed programs, read by iconx.exe inside this computer, cached as PNG.
@@ -527,6 +574,7 @@ final class PC: ObservableObject {
             try? d.write(to: URL(fileURLWithPath: profilesFile))
         }
         profiles = loadProfiles()
+        refreshPreflights()
         DispatchQueue.global().async { writeCompatRules() }
         return name
     }
@@ -676,6 +724,7 @@ final class PC: ObservableObject {
         UserDefaults.standard.set(name, forKey: "pc")
         steamWatcher.with { $0.reset() }
         retry = nil
+        selectedAppPath = nil
         say("컴퓨터: \(name)")
         reload()
         maintainAndWarm()
@@ -870,35 +919,130 @@ struct DesktopTab: View {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return q.isEmpty ? pc.apps : pc.apps.filter { $0.name.localizedCaseInsensitiveContains(q) }
     }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Button { if let f = pickFile(["exe", "msi", "bat", "cmd"]) { pc.launch(f) } } label: { Label("프로그램 설치·실행", systemImage: "square.and.arrow.down") }.disabled(pc.busy != nil || !pc.engineReady)
-                Button { if let f = pickFile(["exe"]) { pc.pin(f) } } label: { Label("목록에 고정", systemImage: "pin") }.disabled(pc.busy != nil || !pc.engineReady)
-                Button { pc.installSteam() } label: { Label("Steam 설치", systemImage: "gamecontroller") }.disabled(pc.busy != nil || !pc.engineReady)
-                if pc.apps.count > 4 {
-                    TextField("프로그램 검색", text: $query).textFieldStyle(.roundedBorder).frame(maxWidth: 160)
-                }
-                Spacer()
-                Text("디스크 여유 \(Int(pc.freeGB))GB").font(.caption).foregroundStyle(pc.freeGB < 20 ? .orange : .secondary)
-                Button { pc.reload() } label: { Image(systemName: "arrow.clockwise") }.help("새로고침").disabled(pc.busy != nil)
+    @ViewBuilder
+    private var toolbarRow: some View {
+        HStack(spacing: 8) {
+            Button { if let f = pickFile(["exe", "msi", "bat", "cmd"]) { pc.launch(f) } } label: { Label("프로그램 설치·실행", systemImage: "square.and.arrow.down") }.disabled(pc.busy != nil || !pc.engineReady)
+            Button { if let f = pickFile(["exe"]) { pc.pin(f) } } label: { Label("목록에 고정", systemImage: "pin") }.disabled(pc.busy != nil || !pc.engineReady)
+            Button { pc.installSteam() } label: { Label("Steam 설치", systemImage: "gamecontroller") }.disabled(pc.busy != nil || !pc.engineReady)
+            Button { if let f = pickFile(["exe", "lnk", "url"]) { pc.inspectExternalExe(f) } } label: { Label("사전 점검", systemImage: "stethoscope") }.help("실행 전 .exe의 DirectX API, 자동 라우팅, 안티치트, 로케일 분석").disabled(pc.busy != nil)
+            if pc.apps.count > 4 {
+                TextField("프로그램 검색", text: $query).textFieldStyle(.roundedBorder).frame(maxWidth: 160)
             }
-            HStack(spacing: 8) {
-                Group {
-                    Button("C 드라이브") { NSWorkspace.shared.open(URL(fileURLWithPath: "\(bottle)/drive_c")) }
-                    Button("탐색기") { wine(["explorer"]) }
-                    Button("작업 관리자") { wine(["taskmgr"]) }
-                    Button("명령 프롬프트") { wine(["wineconsole", "cmd"]) }
-                    Button("제어판") { wine(["control"]) }
-                    Menu("고급") {
-                        Button("레지스트리 편집기") { wine(["regedit"]) }
-                        Button("호환 설정 (윈도우 버전·DLL)") { wine(["winecfg"]) }
-                        Button("윈도우 11 모양 다시 적용") { pc.job("윈도우 11 모양 적용") { try applyWinLook() } }
-                    }.fixedSize()
-                }.disabled(pc.busy != nil || !pc.engineReady)
-                Button("실행 기록") { try? FileManager.default.createDirectory(atPath: logDir, withIntermediateDirectories: true)
-                    NSWorkspace.shared.open(URL(fileURLWithPath: logDir)) }.disabled(pc.busy != nil)
-            }.controlSize(.small)
+            Spacer()
+            Text("디스크 여유 \(Int(pc.freeGB))GB").font(.caption).foregroundStyle(pc.freeGB < 20 ? .orange : .secondary)
+            Button { pc.reload() } label: { Image(systemName: "arrow.clockwise") }.help("새로고침").disabled(pc.busy != nil)
+        }
+    }
+
+    @ViewBuilder
+    private var toolsRow: some View {
+        HStack(spacing: 8) {
+            Group {
+                Button("C 드라이브") { NSWorkspace.shared.open(URL(fileURLWithPath: "\(bottle)/drive_c")) }
+                Button("탐색기") { wine(["explorer"]) }
+                Button("작업 관리자") { wine(["taskmgr"]) }
+                Button("명령 프롬프트") { wine(["wineconsole", "cmd"]) }
+                Button("제어판") { wine(["control"]) }
+                Menu("고급") {
+                    Button("레지스트리 편집기") { wine(["regedit"]) }
+                    Button("호환 설정 (윈도우 버전·DLL)") { wine(["winecfg"]) }
+                    Button("윈도우 11 모양 다시 적용") { pc.job("윈도우 11 모양 적용") { try applyWinLook() } }
+                }.fixedSize()
+            }.disabled(pc.busy != nil || !pc.engineReady)
+            Button("실행 기록") {
+                try? FileManager.default.createDirectory(atPath: logDir, withIntermediateDirectories: true)
+                NSWorkspace.shared.open(URL(fileURLWithPath: logDir))
+            }.disabled(pc.busy != nil)
+        }.controlSize(.small)
+    }
+
+    @ViewBuilder
+    private func appTile(_ a: AppItem) -> some View {
+        let isSelected = pc.selectedAppPath == a.path
+        let pf = pc.preflights[a.path]
+        VStack(spacing: 5) {
+            Group {   // never the Mac file icon: .lnk files show another app's icon there
+                if let i = pc.icons[a.path] { Image(nsImage: i).resizable().interpolation(.high) }
+                else { Image(systemName: "app.dashed").resizable().foregroundStyle(.secondary) }
+            }.frame(width: 48, height: 48)
+            Text(a.name).font(.caption).lineLimit(2).multilineTextAlignment(.center)
+            if let pf {
+                let b = pf.gridBadge
+                HStack(spacing: 3) {
+                    Text(b.text)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(b.isWarning ? .orange : .secondary)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Capsule().fill(b.isWarning ? Color.orange.opacity(0.16) : Color.secondary.opacity(0.14)))
+                    if pf.gameKeyboardMode {
+                        Text("영문키")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.blue)
+                            .padding(.horizontal, 4).padding(.vertical, 1)
+                            .background(Capsule().fill(Color.blue.opacity(0.14)))
+                    }
+                }
+            }
+        }
+        .padding(6)
+        .frame(width: 108, height: 112).contentShape(Rectangle())
+        .background(RoundedRectangle(cornerRadius: 8).fill(isSelected ? Color.accentColor.opacity(0.12) : Color.clear))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSelected ? Color.accentColor.opacity(0.55) : Color.clear, lineWidth: 1))
+        .onTapGesture(count: 2) { pc.launch(a.path) }   // launch() refuses while busy
+        .onTapGesture(count: 1) { pc.selectedAppPath = a.path }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(a.name)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { pc.launch(a.path) }
+        .contextMenu { appContextMenu(a) }
+    }
+
+    @ViewBuilder
+    private func appContextMenu(_ a: AppItem) -> some View {
+        Button("실행") { pc.launch(a.path) }
+        Button("호환성 분석·개별 설정") { pc.selectedAppPath = a.path }
+        Button("Finder에서 보기") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: a.path)]) }
+        Divider()
+        Menu("그래픽 엔진 지정") {
+            Button("자동 (PE 분석)") { pc.setGraphics(a.path, nil) }
+            Button("D3DMetal") { pc.setGraphics(a.path, "d3dmetal") }
+            Button("DXMT") { pc.setGraphics(a.path, "dxmt") }
+            Button("DXVK") { pc.setGraphics(a.path, "dxvk") }
+            Button("WineD3D") { pc.setGraphics(a.path, "wined3d") }
+        }
+        Menu("언어(로케일) 지정") {
+            Button("컴퓨터 기본") { pc.setLocale(a.path, nil) }
+            Button("일본어 (Shift-JIS · 비주얼 노벨)") { pc.setLocale(a.path, "ja_JP.UTF-8") }
+            Button("한국어") { pc.setLocale(a.path, "ko_KR.UTF-8") }
+            Button("영어") { pc.setLocale(a.path, "en_US.UTF-8") }
+        }
+        Menu("호환 옵션") {
+            let hiddenNow = PC.exeName(a.path).flatMap { pc.profiles[$0]?.hideWine } == true
+            let noIMENow = PC.exeName(a.path).flatMap { pc.profiles[$0]?.noIME } == true
+            Button(noIMENow ? "게임 키보드 모드 끄기 (한글 입력 허용)" : "게임 키보드 모드 켜기 (한/영 무관 WASD)") {
+                pc.setNoIME(a.path, !noIMENow)
+            }
+            Button(hiddenNow ? "Wine 환경 숨김 끄기" : "Wine 환경 숨김 켜기 (런처·안티탬퍼 우회)") {
+                pc.setHideWine(a.path, !hiddenNow)
+            }
+            Divider()
+            Button("CEF/Electron 안전 모드 (--no-sandbox)") { pc.setArgs(a.path, "--no-sandbox --in-process-gpu --disable-gpu") }
+            Button("DX11 강제 (-dx11)") { pc.setArgs(a.path, "-dx11") }
+            Button("EAC 끄기 — 싱글/오프라인 (-noeac)") { pc.setArgs(a.path, "-noeac") }
+            Button("BattlEye 끄기 — 싱글/오프라인 (-nobattleye)") { pc.setArgs(a.path, "-nobattleye") }
+            Button("옵션 초기화") { pc.setArgs(a.path, nil) }
+        }
+        if let exe = PC.exeName(a.path), pc.profiles[exe] != nil {
+            Divider()
+            Button("개별 설정 모두 초기화") { pc.clearProfile(a.path) }
+        }
+        if a.pinned { Button("고정 해제") { pc.unpin(a.path) } }
+    }
+
+    @ViewBuilder
+    private var appArea: some View {
+        HStack(alignment: .top, spacing: 10) {
             ScrollView {
                 if !pc.engineReady {
                     VStack(spacing: 12) {
@@ -926,82 +1070,14 @@ struct DesktopTab: View {
                             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
                     }.frame(maxWidth: .infinity).padding(.top, 56)
                 } else {
-                    Text("더블클릭으로 실행 · 아이콘 우클릭으로 그래픽 엔진, 언어, 게임 키보드 모드 개별 설정")
+                    Text("클릭: PE 자동 라우팅·안티치트 인스펙터 열기 · 더블클릭: 바로 실행")
                         .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.top, 8)
                 }
                 LazyVGrid(columns: cols, spacing: 18) {
-                    ForEach(filteredApps) { a in
-                        VStack(spacing: 6) {
-                            Group {   // never the Mac file icon: .lnk files show another app's icon there
-                                if let i = pc.icons[a.path] { Image(nsImage: i).resizable().interpolation(.high) }
-                                else { Image(systemName: "app.dashed").resizable().foregroundStyle(.secondary) }
-                            }.frame(width: 48, height: 48)
-                            Text(a.name).font(.caption).lineLimit(2).multilineTextAlignment(.center)
-                            if let exe = PC.exeName(a.path), let prof = pc.profiles[exe] {
-                                let tags = [
-                                    prof.graphics.map { $0.uppercased() },
-                                    prof.locale.map { $0.hasPrefix("ja") ? "JP" : ($0.hasPrefix("en") ? "EN" : "KO") },
-                                    (prof.hideWine == true) ? "은닉" : nil,
-                                    (prof.noIME == true) ? "영문키" : nil,
-                                    (prof.args?.isEmpty == false) ? "옵션" : nil
-                                ].compactMap { $0 }
-                                if !tags.isEmpty {
-                                    Text(tags.joined(separator: "·"))
-                                        .font(.system(size: 9, weight: .medium))
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 5).padding(.vertical, 1)
-                                        .background(Capsule().fill(Color.secondary.opacity(0.14)))
-                                }
-                            }
-                        }
-                        .frame(width: 100, height: 104).contentShape(Rectangle())
-                        .onTapGesture(count: 2) { pc.launch(a.path) }   // launch() refuses while busy
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(a.name)
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { pc.launch(a.path) }   // VoiceOver / AXPress = double-click
-                        .contextMenu {
-                            Button("실행") { pc.launch(a.path) }
-                            Button("Finder에서 보기") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: a.path)]) }
-                            Menu("그래픽 엔진 지정") {
-                                Button("자동") { pc.setGraphics(a.path, nil) }
-                                Button("D3DMetal") { pc.setGraphics(a.path, "d3dmetal") }
-                                Button("DXMT") { pc.setGraphics(a.path, "dxmt") }
-                                Button("DXVK") { pc.setGraphics(a.path, "dxvk") }
-                                Button("WineD3D") { pc.setGraphics(a.path, "wined3d") }
-                            }
-                            Menu("언어(로케일) 지정") {
-                                Button("컴퓨터 기본") { pc.setLocale(a.path, nil) }
-                                Button("일본어 (Shift-JIS · 비주얼 노벨)") { pc.setLocale(a.path, "ja_JP.UTF-8") }
-                                Button("한국어") { pc.setLocale(a.path, "ko_KR.UTF-8") }
-                                Button("영어") { pc.setLocale(a.path, "en_US.UTF-8") }
-                            }
-                            Menu("호환 옵션") {
-                                let hiddenNow = PC.exeName(a.path).flatMap { pc.profiles[$0]?.hideWine } == true
-                                let noIMENow = PC.exeName(a.path).flatMap { pc.profiles[$0]?.noIME } == true
-                                Button(noIMENow ? "게임 키보드 모드 끄기 (한글 입력 허용)" : "게임 키보드 모드 켜기 (한/영 무관 WASD)") {
-                                    pc.setNoIME(a.path, !noIMENow)
-                                }
-                                Button(hiddenNow ? "Wine 환경 숨김 끄기" : "Wine 환경 숨김 켜기 (런처·안티탬퍼 우회)") {
-                                    pc.setHideWine(a.path, !hiddenNow)
-                                }
-                                Divider()
-                                Button("CEF/Electron 안전 모드 (--no-sandbox)") { pc.setArgs(a.path, "--no-sandbox --in-process-gpu --disable-gpu") }
-                                Button("DX11 강제 (-dx11)") { pc.setArgs(a.path, "-dx11") }
-                                Button("EAC 끄기 — 싱글/오프라인 (-noeac)") { pc.setArgs(a.path, "-noeac") }
-                                Button("BattlEye 끄기 — 싱글/오프라인 (-nobattleye)") { pc.setArgs(a.path, "-nobattleye") }
-                                Button("옵션 초기화") { pc.setArgs(a.path, nil) }
-                            }
-                            if let exe = PC.exeName(a.path), pc.profiles[exe] != nil {
-                                Divider()
-                                Button("개별 설정 모두 초기화") { pc.clearProfile(a.path) }
-                            }
-                            if a.pinned { Button("고정 해제") { pc.unpin(a.path) } }
-                        }
-                    }
-                }.padding(.top, 6)
+                    ForEach(filteredApps) { a in appTile(a) }
+                }.padding(.horizontal, 8).padding(.vertical, 6)
             }
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
             .onDrop(of: [.fileURL], isTargeted: nil) { providers in
                 for pr in providers {
@@ -1011,6 +1087,18 @@ struct DesktopTab: View {
                 }
                 return true
             }
+            if let selPath = pc.selectedAppPath, let selItem = pc.apps.first(where: { $0.path == selPath }) {
+                AppInspectorPanel(item: selItem, preflight: pc.preflights[selPath])
+                    .frame(width: 288)
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            toolbarRow
+            toolsRow
+            appArea
             if let r = pc.retry {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -1057,6 +1145,284 @@ struct DesktopTab: View {
             let folder = pc.pendingFolderImport.map { (($0 as NSString).deletingLastPathComponent as NSString).lastPathComponent } ?? ""
             Text("실행 파일과 같은 폴더에 게임 데이터/DLL이 있습니다.\n'\(folder)' 폴더를 C:\\Games로 APFS 복제(즉시 완료·추가 용량 거의 없음)한 뒤 실행하고 목록에 고정합니다.")
         }
+        .sheet(item: $pc.adhocPreflight) { pf in
+            PreflightSheet(preflight: pf) {
+                pc.adhocPreflight = nil
+                pc.launch(pf.sourcePath)
+            } close: {
+                pc.adhocPreflight = nil
+            }
+        }
+    }
+}
+
+extension AppPreflight: Identifiable {
+    var id: String { sourcePath }
+}
+
+struct CapabilityPill: View {
+    let icon: String
+    let text: String
+    let tint: Color
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 10, weight: .semibold))
+            Text(text).font(.system(size: 11, weight: .medium))
+        }
+        .foregroundStyle(tint)
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .background(Capsule().fill(tint.opacity(0.11)))
+    }
+}
+
+struct AppInspectorPanel: View {
+    @EnvironmentObject var pc: PC
+    let item: AppItem
+    let preflight: AppPreflight?
+    @State private var argsDraft = ""
+
+    private var exeKey: String? { PC.exeName(item.path) }
+    private var profile: Profile? { exeKey.flatMap { pc.profiles[$0] } }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 8) {
+                    Group {
+                        if let i = pc.icons[item.path] { Image(nsImage: i).resizable().interpolation(.high) }
+                        else { Image(systemName: "app.dashed").resizable().foregroundStyle(.secondary) }
+                    }.frame(width: 34, height: 34)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name).font(.headline).lineLimit(2)
+                        if let pe = preflight?.pe {
+                            Text("\(preflight?.exeName ?? "") · \(pe.architectureLabel)")
+                                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        } else if let exe = exeKey {
+                            Text(exe).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    Spacer()
+                    Button { pc.selectedAppPath = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                        .buttonStyle(.plain).help("인스펙터 닫기")
+                }
+
+                HStack(spacing: 8) {
+                    Button { pc.launch(item.path) } label: { Label("실행", systemImage: "play.fill").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent).disabled(pc.busy != nil || !pc.engineReady)
+                    Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)]) } label: {
+                        Image(systemName: "folder")
+                    }.help("Finder에서 보기")
+                }
+
+                Divider()
+
+                // 1. Engine-level PE preflight summary (Liquor's core differentiator)
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("엔진 사전 분석 (PE Preflight)").font(.caption.bold()).foregroundStyle(.secondary)
+                    if let pf = preflight {
+                        HStack {
+                            Text("감지된 API").font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(pf.pe?.detectedAPIs.isEmpty == false ? pf.pe!.detectedAPIs.joined(separator: " · ") : "동적 로드 / 기본")
+                                .font(.caption.weight(.medium))
+                        }
+                        HStack {
+                            Text("실행 백엔드").font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(pf.resolvedBackend.uppercased())
+                                .font(.caption.bold())
+                                .foregroundStyle(pf.needsD3DMetalWarning ? .orange : .primary)
+                        }
+                        Text(pf.routingReason).font(.caption2).foregroundStyle(.secondary)
+
+                        if pf.needsD3DMetalWarning {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("DirectX 12 실행 파일이지만 Apple D3DMetal이 설치되지 않아 DXMT로 폴백됩니다.")
+                                    .font(.caption2).foregroundStyle(.orange)
+                                Button("Apple GPTK (D3DMetal) 가져오기") { pc.importGPTK() }
+                                    .controlSize(.small).disabled(pc.busy != nil || !pc.engineReady)
+                            }
+                            .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.orange.opacity(0.1)))
+                        }
+
+                        if pf.autoCEFArgs {
+                            Label("CEF 감지 — 샌드박스·GPU 안전 옵션 자동 적용", systemImage: "checkmark.shield")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+
+                        switch pf.antiCheat {
+                        case .clear:
+                            Label("커널 안티치트·보호 DRM 미감지", systemImage: "checkmark.circle.fill")
+                                .font(.caption).foregroundStyle(.green)
+                        case .offlineOnly(let name, let arg):
+                            VStack(alignment: .leading, spacing: 5) {
+                                Label("\(name) 감지 (온라인 불가 · 싱글 가능)", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption).foregroundStyle(.orange)
+                                Button("오프라인 옵션(\(arg)) 적용") { pc.setArgs(item.path, arg) }
+                                    .controlSize(.small)
+                            }
+                            .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.orange.opacity(0.1)))
+                        case .unsupportedKernel(let name):
+                            Label("\(name) 감지 — macOS(Wine) 실행 불가", systemImage: "xmark.octagon.fill")
+                                .font(.caption).foregroundStyle(.red)
+                                .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(Color.red.opacity(0.1)))
+                        case .strictDRM(let name):
+                            Label("\(name) 보호 DRM 감지 — 인증 실패 가능", systemImage: "exclamationmark.shield.fill")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
+
+                        HStack {
+                            Text("로케일").font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(pf.effectiveLocale).font(.caption2).multilineTextAlignment(.trailing)
+                        }
+                        HStack {
+                            Text("입력기").font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(pf.gameKeyboardMode ? "게임 키보드 모드" : "한글 IME + 자동 바이패스")
+                                .font(.caption2).foregroundStyle(pf.gameKeyboardMode ? .blue : .secondary)
+                        }
+                    } else {
+                        Text("분석 중...").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+
+                Divider()
+
+                // 2. Direct per-app controls (no nested menus needed)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("개별 호환성 설정").font(.caption.bold()).foregroundStyle(.secondary)
+
+                    Picker("그래픽", selection: Binding(
+                        get: { profile?.graphics ?? "auto" },
+                        set: { pc.setGraphics(item.path, $0 == "auto" ? nil : $0) }
+                    )) {
+                        Text("자동 (PE 분석)").tag("auto")
+                        Text("D3DMetal").tag("d3dmetal")
+                        Text("DXMT").tag("dxmt")
+                        Text("DXVK").tag("dxvk")
+                        Text("WineD3D").tag("wined3d")
+                    }.controlSize(.small)
+
+                    Picker("로케일", selection: Binding(
+                        get: { profile?.locale ?? "auto" },
+                        set: { pc.setLocale(item.path, $0 == "auto" ? nil : $0) }
+                    )) {
+                        Text("자동").tag("auto")
+                        Text("일본어 (Shift-JIS)").tag("ja_JP.UTF-8")
+                        Text("한국어").tag("ko_KR.UTF-8")
+                        Text("영어").tag("en_US.UTF-8")
+                    }.controlSize(.small)
+
+                    Toggle("게임 키보드 모드 (한/영 무관 WASD)", isOn: Binding(
+                        get: { profile?.noIME == true },
+                        set: { pc.setNoIME(item.path, $0) }
+                    )).controlSize(.small)
+
+                    Toggle("Wine 환경 숨김 (유저모드 런처)", isOn: Binding(
+                        get: { profile?.hideWine == true },
+                        set: { pc.setHideWine(item.path, $0) }
+                    )).controlSize(.small)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("실행 옵션").font(.caption2).foregroundStyle(.secondary)
+                        HStack(spacing: 4) {
+                            TextField("예: -dx11 -noeac", text: $argsDraft)
+                                .textFieldStyle(.roundedBorder).controlSize(.small)
+                            Button("적용") {
+                                let clean = argsDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                                pc.setArgs(item.path, clean.isEmpty ? nil : clean)
+                            }.controlSize(.small)
+                        }
+                        HStack(spacing: 4) {
+                            Button("-dx11") { argsDraft = "-dx11"; pc.setArgs(item.path, "-dx11") }
+                            Button("-noeac") { argsDraft = "-noeac"; pc.setArgs(item.path, "-noeac") }
+                            Button("-nobattleye") { argsDraft = "-nobattleye"; pc.setArgs(item.path, "-nobattleye") }
+                        }.controlSize(.mini)
+                    }
+
+                    if profile != nil {
+                        Button("개별 설정 초기화") {
+                            argsDraft = ""
+                            pc.clearProfile(item.path)
+                        }.controlSize(.small)
+                    }
+                }
+            }
+            .padding(12)
+        }
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
+        .onAppear { argsDraft = profile?.args ?? "" }
+        .onChange(of: item.path) { argsDraft = profile?.args ?? "" }
+    }
+}
+
+struct PreflightSheet: View {
+    let preflight: AppPreflight
+    let launch: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "stethoscope").font(.title2).foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("호환성 사전 점검 결과").font(.headline)
+                    Text((preflight.sourcePath as NSString).lastPathComponent)
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            Divider()
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
+                GridRow {
+                    Text("아키텍처").foregroundStyle(.secondary)
+                    Text(preflight.pe?.architectureLabel ?? "PE 헤더 확인 불가")
+                }
+                GridRow {
+                    Text("감지된 API").foregroundStyle(.secondary)
+                    Text(preflight.pe?.detectedAPIs.isEmpty == false ? preflight.pe!.detectedAPIs.joined(separator: " · ") : "정적 임포트 없음 (동적 로드)")
+                }
+                GridRow {
+                    Text("자동 라우팅").foregroundStyle(.secondary)
+                    Text("\(preflight.resolvedBackend.uppercased()) — \(preflight.routingReason)")
+                }
+                GridRow {
+                    Text("로케일·입력기").foregroundStyle(.secondary)
+                    Text("\(preflight.effectiveLocale) · \(preflight.gameKeyboardMode ? "게임 키보드 모드" : "한글 IME 패치 활성")")
+                }
+            }.font(.callout)
+
+            switch preflight.antiCheat {
+            case .clear:
+                Label("커널 안티치트 및 보호 DRM이 감지되지 않았습니다.", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green).font(.callout)
+            case .offlineOnly(let name, let arg):
+                Label("\(name) 감지됨 — 온라인 매칭은 불가하며, 싱글·오프라인 모드는 \(arg) 옵션이 필요할 수 있습니다.", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange).font(.callout)
+            case .unsupportedKernel(let name):
+                Label("\(name) 커널 안티치트 감지됨 — macOS(Wine) 구조에서 실행할 수 없습니다.", systemImage: "xmark.octagon.fill")
+                    .foregroundStyle(.red).font(.callout)
+            case .strictDRM(let name):
+                Label("\(name) 보호 DRM 감지됨 — 전용 패키지 인증에 실패할 수 있습니다.", systemImage: "exclamationmark.shield.fill")
+                    .foregroundStyle(.orange).font(.callout)
+            }
+
+            if preflight.needsD3DMetalWarning {
+                Label("DirectX 12 실행 파일입니다. Apple GPTK (D3DMetal)를 가져오지 않으면 DXMT로 폴백됩니다.", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange).font(.caption)
+            }
+
+            HStack {
+                Spacer()
+                Button("닫기", action: close).keyboardShortcut(.cancelAction)
+                Button("이 파일 실행", action: launch).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20).frame(width: 480)
     }
 }
 
@@ -1443,6 +1809,26 @@ struct Root: View {
                 Spacer()
                 Text("각 Windows PC는 독립된 드라이브·설정·스냅샷을 사용합니다.").font(.caption).foregroundStyle(.secondary)
             }.padding(.horizontal).padding(.top, 10)
+            HStack(spacing: 6) {
+                CapabilityPill(
+                    icon: "cpu",
+                    text: pc.engineReady
+                        ? (pc.d3dmetalReady ? "Wine 10 · PE 자동 라우팅 (DXMT · D3DMetal)" : "Wine 10 · PE 자동 라우팅 (DXMT)")
+                        : "Liquor 엔진 미설치",
+                    tint: pc.engineReady ? .accentColor : .orange
+                )
+                CapabilityPill(
+                    icon: pc.isolated ? "lock.shield" : "exclamationmark.shield",
+                    text: pc.isolated ? "다운로드(D:) 전용 격리" : "폴더 격리 대기",
+                    tint: pc.isolated ? .green : .orange
+                )
+                CapabilityPill(icon: "keyboard", text: "한글 IME · 게임 키보드", tint: .secondary)
+                if pc.advertiseAVX {
+                    CapabilityPill(icon: "bolt", text: "AVX2", tint: .secondary)
+                }
+                CapabilityPill(icon: "camera.macro", text: "APFS 스냅샷 \(pc.snapshots.count)개", tint: .secondary)
+                Spacer()
+            }.padding(.horizontal).padding(.top, 6)
             TabView {
                 DesktopTab().tabItem { Text("프로그램") }
                 GraphicsTab().tabItem { Text("그래픽") }
@@ -1461,7 +1847,7 @@ struct Root: View {
                 }
             }.frame(height: 70).padding(.horizontal, 10).padding(.vertical, 4)
         }
-        .frame(minWidth: 760, minHeight: 560)
+        .frame(minWidth: 840, minHeight: 580)
         .sheet(item: $asking) { a in
             switch a {
             case .create: NewPCSheet(name: $newName) { pc.createPC($0); asking = nil } cancel: { asking = nil }

@@ -21,7 +21,7 @@
 Liquor treats each Wine prefix as an isolated **Windows PC** whose programs run directly as native macOS windows:
 
 - **Zero-Friction First Run**: Download `Liquor.app` from [Releases](https://github.com/Hgoing/Liquor/releases). On first launch, Liquor automatically downloads and SHA-256-verifies the open-source `LiquorEngine` (Wine 10 + DXMT + DXVK + MoltenVK + SDL2 + GStreamer + Wine Mono/Gecko).
-- **Per-Executable Graphics Routing (Engine-Level)**: Custom `ntdll` patches inspect PE imports at process launch—including child games spawned by Steam—and pick the right translator (`DX10/11 → DXMT`, `DX9 → WineD3D`, optional `DX12 → D3DMetal`, 32-bit guarded away from 64-bit-only translators, `-dx11` flags honored).
+- **Per-Executable Graphics Routing & Live PE Preflight Inspector**: Custom `ntdll` patches inspect PE imports at process launch—including child games spawned by Steam—and pick the right translator (`DX10/11 → DXMT`, `DX9 → WineD3D`, optional `DX12 → D3DMetal`, 32-bit guarded, `-dx11` honored). Liquor's built-in **PE32/PE32+ Preflight Inspector** mirrors these exact engine rules directly in the UI, showing each app's architecture, detected DirectX/CEF imports, auto-routed backend, and anti-cheat/DRM compatibility *before* launch.
 - **Instant APFS Snapshots**: Copy-on-write (`cp -c`) bottle snapshots in under a second with safe rollback before risky installs or runtime patches.
 - **Downloads-Only Isolation**: By default, each Windows PC only sees `C:` (its own drive) and `D:` (`~/Downloads`)—no `Z:` host filesystem exposure or unexpected Mac USB/DMG mounts.
 - **CJK & Korean Input Polish**: Built-in macOS Korean/Japanese font replacements, auto-CP932 locale detection for Japanese visual novels (without interfering with Korean-patched games), immediate IME composition caret tracking, Ctrl/Alt shortcut & 3D cursor-lock IME bypass, plus per-game **Game Keyboard Mode** (`no_ime=1`).
@@ -33,7 +33,7 @@ Liquor treats each Wine prefix as an isolated **Windows PC** whose programs run 
 ## Installation
 
 ### Option 1: Prebuilt App (Recommended)
-1. Download `Liquor-1.0.1-macos-arm64.zip` from the [Latest Release](https://github.com/Hgoing/Liquor/releases/latest).
+1. Download `Liquor-1.1.0-macos-arm64.zip` from the [Latest Release](https://github.com/Hgoing/Liquor/releases/latest).
 2. Unzip and move `Liquor.app` to `/Applications` (or `~/Applications`).
 3. If macOS Gatekeeper warns on an ad-hoc signed open-source build:
    ```sh
@@ -76,6 +76,7 @@ Liquor.app (SwiftUI, ARM64)
 │   ├── App.swift            # SwiftUI interface, multi-PC manager, shortcut scanner (.lnk/.url/.exe)
 │   ├── Core.swift           # Bottle config, env assembly (AVX2/LAA/MSync/DXMT/DXVK), APFS isolation
 │   ├── EngineManager.swift  # GitHub Releases auto-downloader (SHA-256) & Apple GPTK DMG importer
+│   ├── Inspector.swift      # Static PE32/PE32+ import parser, auto-routing preview & anti-cheat preflight
 │   ├── Diagnose.swift       # Crash log analyzer, winetricks fixer & Steam kernel anti-cheat watcher
 │   ├── Procs.swift          # Per-bottle lsof/ps process, RAM & CPU monitor
 │   ├── Resources.swift      # Symlink-safe disk, shader cache, temp & log cleanup

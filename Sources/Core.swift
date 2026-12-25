@@ -718,8 +718,8 @@ func isAppURLShortcut(_ shortcut: URLShortcut) -> Bool {
     return !low.hasPrefix("http://") && !low.hasPrefix("https://") && !low.hasPrefix("mailto:")
 }
 
-/// Resolves a `steam://rungameid/<appid>` shortcut to its primary game executable rule name via appmanifest_<appid>.acf.
-func steamURLMainExe(_ url: String, prefix: String = bottle) -> String? {
+/// Resolves a `steam://rungameid/<appid>` shortcut to the full Mac path of its primary game executable via appmanifest_<appid>.acf.
+func steamURLMainExePath(_ url: String, prefix: String = bottle) -> String? {
     let low = url.lowercased()
     var appID: String? = nil
     for marker in ["steam://rungameid/", "steam://launch/"] {
@@ -747,7 +747,7 @@ func steamURLMainExe(_ url: String, prefix: String = bottle) -> String? {
     let fm = FileManager.default
     guard let en = fm.enumerator(atPath: gameRoot) else { return nil }
     let skip = ["crash", "unins", "setup", "redist", "helper", "prereq", "battleye", "beservice", "easyanticheat", "dxsetup"]
-    var candidates: [(name: String, size: Int64, shipping: Bool)] = []
+    var candidates: [(path: String, size: Int64, shipping: Bool)] = []
     for case let rel as String in en {
         if rel.split(separator: "/").count > 4 { en.skipDescendants(); continue }
         let base = (rel as NSString).lastPathComponent
@@ -757,10 +757,15 @@ func steamURLMainExe(_ url: String, prefix: String = bottle) -> String? {
         let full = "\(gameRoot)/\(rel)"
         let sz = (try? fm.attributesOfItem(atPath: full)[.size] as? Int64) ?? 0
         let shipping = baseLow.hasSuffix("-win64-shipping.exe") || baseLow.hasSuffix("-win32-shipping.exe")
-        candidates.append((ruleName(base), sz, shipping))
+        candidates.append((full, sz, shipping))
     }
-    if let ship = candidates.filter(\.shipping).max(by: { $0.size < $1.size }) { return ship.name }
-    return candidates.max(by: { $0.size < $1.size })?.name
+    if let ship = candidates.filter(\.shipping).max(by: { $0.size < $1.size }) { return ship.path }
+    return candidates.max(by: { $0.size < $1.size })?.path
+}
+
+/// Resolves a `steam://rungameid/<appid>` shortcut to its primary game executable rule name via appmanifest_<appid>.acf.
+func steamURLMainExe(_ url: String, prefix: String = bottle) -> String? {
+    steamURLMainExePath(url, prefix: prefix).map(ruleName)
 }
 
 /// A fresh file path in the computer's C:\windows\temp (Mac path, Windows path). Wine programs can't see Mac temp.
