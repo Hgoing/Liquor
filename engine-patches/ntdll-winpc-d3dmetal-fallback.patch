@@ -1,0 +1,7 @@
+# WinPC/Liquor Engine patch: fall back from d3dmetal to dxmt when optional Apple GPTK is not installed
+# Applied to:
+#   - dlls/ntdll/unix/env.c (winpc_compat_args):
+#       Before calling winpc_set_graphics("d3dmetal"), verify
+#       $WINPC_GRAPHICS_ROOT/d3dmetal/x86_64-windows/d3d12.dll exists;
+#       otherwise fall back cleanly to "dxmt" so open-source LiquorEngine
+#       installations without Apple GPTK never route to a missing directory.

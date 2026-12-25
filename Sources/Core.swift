@@ -302,8 +302,8 @@ enum Conf {
 
     static func validate(_ vars: [String: String]) throws {
         for (k, v) in vars {
-            if k.isEmpty || k.contains(where: { "\"\r\n= ".contains($0) }) { throw LiquorError("환경 변수 이름이 잘못됐어요: \(k)") }
-            if v.contains(where: { "\"\r\n".contains($0) }) { throw LiquorError("값에 따옴표·줄바꿈은 못 써요: \(k)") }
+            if k.isEmpty || k.contains(where: { "\"\r\n= ".contains($0) }) { throw LiquorError("유효하지 않은 환경 변수 이름입니다: \(k)") }
+            if v.contains(where: { "\"\r\n".contains($0) }) { throw LiquorError("환경 변수 값에 따옴표 또는 줄바꿈을 포함할 수 없습니다: \(k)") }
         }
     }
 
@@ -843,7 +843,7 @@ func warmServer(prefix: String = bottle) {
 func applyWinLook(prefix: String = bottle) throws {
     let dir = "\(prefix)/drive_c/windows/resources/themes/liquor"
     guard let src = Bundle.main.path(forResource: "liquor", ofType: "msstyles"),
-          FileManager.default.fileExists(atPath: src) else { throw LiquorError("테마 파일(liquor.msstyles)이 앱 번들에 없어요") }
+          FileManager.default.fileExists(atPath: src) else { throw LiquorError("앱 번들에 테마 파일(liquor.msstyles)이 없습니다.") }
     try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     try? FileManager.default.removeItem(atPath: "\(dir)/liquor.msstyles")
     try FileManager.default.copyItem(atPath: src, toPath: "\(dir)/liquor.msstyles")
@@ -861,7 +861,7 @@ func importReg(_ body: String, prefix: String = bottle) throws {
     try data.write(to: URL(fileURLWithPath: f))
     let r = sh(wineExe, ["regedit", "/S", wf], env: ["WINEPREFIX": prefix], timeout: 120)
     if !r.ok { throw LiquorError("레지스트리 쓰기 실패 (코드 \(r.code))") }
-    if !stopBottle(prefix: prefix) { throw LiquorError("레지스트리를 저장하려고 컴퓨터를 껐는데 꺼지지 않았어요") } // flush user.reg
+    if !stopBottle(prefix: prefix) { throw LiquorError("레지스트리 저장을 위한 종료 시간 초과") } // flush user.reg
 }
 
 /// Value of `"name"="..."` inside one registry key block of user.reg.

@@ -22,7 +22,7 @@ struct Snapshots {
     /// A snapshot name must be a single safe path component.
     func check(name: String) throws -> String {
         guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.hasPrefix(".") else {
-            throw LiquorError("스냅샷 이름이 잘못됐어요: \(name)")
+            throw LiquorError("유효하지 않은 스냅샷 이름입니다: \(name)")
         }
         return "\(dir)/\(name)"
     }
@@ -32,7 +32,7 @@ struct Snapshots {
     }
 
     func clone(_ from: String, _ to: String) throws {
-        guard !fm.fileExists(atPath: to) else { throw LiquorError("이미 있어요: \(to)") } // cp into an existing dir would nest
+        guard !fm.fileExists(atPath: to) else { throw LiquorError("대상 경로가 이미 존재합니다: \(to)") } // cp into an existing dir would nest
         let r = sh("/bin/cp", ["-c", "-R", from, to], timeout: 1800)
         guard r.ok, looksLikeBottle(to) else {
             try? fm.removeItem(atPath: to)
@@ -48,9 +48,9 @@ struct Snapshots {
         var n = 2
         while fm.fileExists(atPath: "\(dir)/\(name)") { name = Self.stampFormat.string(from: now) + "-\(n)" + (clean.isEmpty ? "" : " \(clean)"); n += 1 }
         let dest = try check(name: name)
-        guard looksLikeBottle(bottlePath) else { throw LiquorError("병이 없어요: \(bottlePath)") }
+        guard looksLikeBottle(bottlePath) else { throw LiquorError("Windows PC 폴더를 찾을 수 없습니다: \(bottlePath)") }
         try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        guard stop() else { throw LiquorError("컴퓨터가 꺼지지 않아서 멈췄어요") }
+        guard stop() else { throw LiquorError("Windows PC 종료 시간 초과로 스냅샷 생성을 중단했습니다.") }
         try clone(bottlePath, dest)
         return name
     }
@@ -58,8 +58,8 @@ struct Snapshots {
     /// Old bottle is moved aside first and only removed after the new copy checks out; any failure puts it back.
     func restore(_ name: String) throws {
         let src = try check(name: name)
-        guard looksLikeBottle(src) else { throw LiquorError("스냅샷이 망가졌어요: \(name)") }
-        guard stop() else { throw LiquorError("컴퓨터가 꺼지지 않아서 멈췄어요") }
+        guard looksLikeBottle(src) else { throw LiquorError("손상된 스냅샷입니다: \(name)") }
+        guard stop() else { throw LiquorError("Windows PC 종료 시간 초과로 복구를 중단했습니다.") }
         let aside = bottlePath + ".before-restore-\(Self.stampFormat.string(from: Date()))"
         try fm.moveItem(atPath: bottlePath, toPath: aside) // throws -> nothing changed
         do {
@@ -67,7 +67,7 @@ struct Snapshots {
         } catch {
             try? fm.removeItem(atPath: bottlePath)
             do { try fm.moveItem(atPath: aside, toPath: bottlePath) }
-            catch { throw LiquorError("되돌리기 실패, 원래 병은 여기 남아 있어요: \(aside)") }
+            catch { throw LiquorError("복구 실패 — 기존 Windows PC 백업 위치: \(aside)") }
             throw error
         }
         try? fm.removeItem(atPath: aside)
@@ -77,7 +77,7 @@ struct Snapshots {
         let p = try check(name: name)
         // broken snapshots must be deletable too: only require a real directory directly inside `dir`
         let a = try fm.attributesOfItem(atPath: p)
-        guard a[.type] as? FileAttributeType == .typeDirectory else { throw LiquorError("폴더가 아니라서 지우지 않았어요: \(name)") }
+        guard a[.type] as? FileAttributeType == .typeDirectory else { throw LiquorError("디렉터리가 아니므로 삭제를 건너뛰었습니다: \(name)") }
         if useTrash { try fm.trashItem(at: URL(fileURLWithPath: p), resultingItemURL: nil) } else { try fm.removeItem(atPath: p) }
     }
 }

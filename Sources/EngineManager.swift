@@ -4,9 +4,9 @@ import Foundation
 import CryptoKit
 
 enum EngineManager {
-    static let engineVersion = "1.0.0"
-    static let engineReleaseURL = "https://github.com/Hgoing/Liquor/releases/download/v1.0.0/LiquorEngine-1.0-macos.tar.xz"
-    static let engineSHA256 = "e4071ebdc9b932a6c8b6e845547d268bf73ed97a9f4429b266101d2cc3b26c4a"
+    static let engineVersion = "1.0.1"
+    static let engineReleaseURL = "https://github.com/Hgoing/Liquor/releases/download/v1.0.1/LiquorEngine-1.0.1-macos.tar.xz"
+    static let engineSHA256 = "7a3c9994ccbf7c1dd3ff85c9a1c04aabf5554e6525f116afffb38a732ae6b3a4"
 
     static func isEngineInstalled(at dir: String = runtime) -> Bool {
         let fm = FileManager.default
@@ -23,7 +23,7 @@ enum EngineManager {
     /// Streams file bytes through SHA-256 without loading the entire archive into memory.
     static func sha256(fileAt path: String) throws -> String {
         guard let fh = FileHandle(forReadingAtPath: path) else {
-            throw LiquorError("파일을 열 수 없어요: \(path)")
+            throw LiquorError("파일을 열 수 없습니다: \(path)")
         }
         defer { try? fh.close() }
         var hasher = SHA256()
@@ -33,11 +33,25 @@ enum EngineManager {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
+    private static func remoteContentLength(url: String) -> Int64? {
+        let head = sh("/usr/bin/curl", ["-fsSLI", "--connect-timeout", "10", "--max-time", "15", url], timeout: 20)
+        guard head.ok else { return nil }
+        for line in head.out.components(separatedBy: .newlines).reversed() {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.lowercased().hasPrefix("content-length:") {
+                let raw = trimmed.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)
+                if let bytes = Int64(raw), bytes > 0 { return bytes }
+            }
+        }
+        return nil
+    }
+
     /// Downloads LiquorEngine from GitHub Releases, checks SHA-256, and atomically installs it into `dest`.
     static func downloadAndInstallEngine(url: String = engineReleaseURL,
                                          expectedSHA256: String = engineSHA256,
                                          dest: String = runtime,
-                                         onStatus: @escaping (String) -> Void) throws {
+                                         onStatus: @escaping (String) -> Void,
+                                         onProgress: ((String) -> Void)? = nil) throws {
         let fm = FileManager.default
         let dlDir = "\(support)/Downloads"
         try fm.createDirectory(atPath: dlDir, withIntermediateDirectories: true)
@@ -46,7 +60,20 @@ enum EngineManager {
         try? fm.removeItem(atPath: part)
 
         onStatus("Liquor 엔진 다운로드 중... (GitHub Releases)")
+        let expectedBytes = remoteContentLength(url: url) ?? 297_000_000
+        let progressTimer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        progressTimer.schedule(deadline: .now() + .milliseconds(500), repeating: .milliseconds(500))
+        progressTimer.setEventHandler {
+            let bytes = ((try? FileManager.default.attributesOfItem(atPath: part)[.size]) as? NSNumber)?.int64Value ?? 0
+            guard bytes > 0 else { return }
+            let mb = bytes / 1_048_576
+            let totalMB = max(1, expectedBytes / 1_048_576)
+            let pct = min(99, Int((Double(bytes) / Double(max(1, expectedBytes))) * 100.0))
+            (onProgress ?? onStatus)("Liquor 엔진 다운로드 중... \(mb) / \(totalMB) MB (\(pct)%)")
+        }
+        progressTimer.resume()
         let dl = sh("/usr/bin/curl", ["-fSL", "--retry", "3", "--connect-timeout", "30", "-o", part, url], timeout: 1800)
+        progressTimer.cancel()
         guard dl.ok, fm.fileExists(atPath: part) else {
             try? fm.removeItem(atPath: part)
             throw LiquorError("엔진 다운로드 실패 (curl 코드 \(dl.code))")
@@ -104,7 +131,7 @@ enum EngineManager {
     /// Imports official Apple Game Porting Toolkit (D3DMetal) from a user-supplied .dmg or extracted folder.
     static func importGPTK(from path: String, engineDir: String = runtime, onStatus: @escaping (String) -> Void) throws {
         guard isEngineInstalled(at: engineDir) else {
-            throw LiquorError("먼저 Liquor 엔진을 설치해 주세요")
+            throw LiquorError("먼저 Liquor 엔진을 설치하십시오.")
         }
         let fm = FileManager.default
         var mountPoint: String? = nil
@@ -118,7 +145,7 @@ enum EngineManager {
                   let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
                   let entities = plist["system-entities"] as? [[String: Any]],
                   let mp = entities.compactMap({ $0["mount-point"] as? String }).first else {
-                throw LiquorError("DMG를 마운트하지 못했어요")
+                throw LiquorError("DMG 마운트에 실패했습니다.")
             }
             mountPoint = mp
             searchRoot = mp
@@ -130,7 +157,7 @@ enum EngineManager {
         }
 
         guard let libRoot = findGPTKLibRoot(in: searchRoot) else {
-            throw LiquorError("Apple Game Porting Toolkit(redist/lib/external/D3DMetal.framework)을 찾지 못했어요")
+            throw LiquorError("Apple Game Porting Toolkit(redist/lib/external/D3DMetal.framework)을 찾을 수 없습니다.")
         }
 
         onStatus("D3DMetal 설치 중...")
@@ -143,8 +170,8 @@ enum EngineManager {
         try fm.copyItem(atPath: "\(libRoot)/wine", toPath: d3dDst)
 
         guard isD3DMetalInstalled(at: engineDir) else {
-            throw LiquorError("D3DMetal 복사가 완료되지 않았어요")
+            throw LiquorError("D3DMetal 복사가 완료되지 않았습니다.")
         }
-        onStatus("Apple GPTK (D3DMetal) 설치 완료 — DX12 게임을 사용할 수 있어요")
+        onStatus("Apple GPTK (D3DMetal) 설치 완료 — DirectX 12 지원 활성화")
     }
 }

@@ -9,34 +9,34 @@ struct Verb: Identifiable { let id: String; let title: String; let note: String 
 
 let verbGroups: [(String, [Verb])] = [
     ("게임 필수", [
-        Verb(id: "vcrun2022", title: "Visual C++ 2015–2022", note: "대부분의 게임·프로그램이 요구"),
-        Verb(id: "d3dx9", title: "DirectX 9 확장 (d3dx9)", note: "옛날 게임·야겜"),
-        Verb(id: "d3dcompiler_47", title: "D3D 셰이더 컴파일러 47", note: "DX11 게임·Unity"),
-        Verb(id: "xact", title: "XAudio / XACT", note: "게임 소리가 안 날 때"),
-        Verb(id: "physx", title: "NVIDIA PhysX", note: "PhysX 쓰는 게임"),
+        Verb(id: "vcrun2022", title: "Visual C++ 2015–2022", note: "대부분의 최신 게임·프로그램 필수 런타임"),
+        Verb(id: "d3dx9", title: "DirectX 9 확장 (d3dx9)", note: "구형 DX9 게임·비주얼 노벨"),
+        Verb(id: "d3dcompiler_47", title: "D3D 셰이더 컴파일러 47", note: "DX11·Unity 게임 셰이더 오류 해결"),
+        Verb(id: "xact", title: "XAudio / XACT", note: "게임 오디오 누락·크래시 해결"),
+        Verb(id: "physx", title: "NVIDIA PhysX", note: "PhysX 물리 엔진 사용 게임"),
     ]),
-    ("동영상 코덱 (야겜·스팀 컷신)", [
+    ("동영상 코덱 (오프닝·컷신)", [
         Verb(id: "directshow", title: "DirectShow 기본 (quartz 등)", note: "오프닝·컷신 검은 화면 해결"),
-        Verb(id: "lavfilters", title: "LAV Filters", note: "WMV·MP4·H.264 야겜 동영상 필수"),
-        Verb(id: "mf", title: "Media Foundation", note: "Unity·최신 게임 MP4/WMV"),
+        Verb(id: "lavfilters", title: "LAV Filters", note: "WMV·MP4·H.264 게임 동영상 재생"),
+        Verb(id: "mf", title: "Media Foundation", note: "Unity·최신 게임 MP4/WMV 컷신"),
     ]),
     ("런타임", [
-        Verb(id: "dotnet48", title: ".NET Framework 4.8", note: "런처·툴 (설치 10분 이상)"),
+        Verb(id: "dotnet48", title: ".NET Framework 4.8", note: "런처·유틸리티 (설치 10분 이상 소요)"),
         Verb(id: "vcrun2013", title: "Visual C++ 2013", note: "2013~2018 게임·엔진"),
-        Verb(id: "vcrun2012", title: "Visual C++ 2012", note: "구형 게임"),
-        Verb(id: "vcrun2010", title: "Visual C++ 2010", note: "옛 프로그램"),
-        Verb(id: "vcrun2008", title: "Visual C++ 2008", note: "옛 프로그램"),
-        Verb(id: "mfc140", title: "MFC 14", note: "일부 국산 프로그램"),
+        Verb(id: "vcrun2012", title: "Visual C++ 2012", note: "구형 게임 런타임"),
+        Verb(id: "vcrun2010", title: "Visual C++ 2010", note: "구형 프로그램 런타임"),
+        Verb(id: "vcrun2008", title: "Visual C++ 2008", note: "구형 프로그램 런타임"),
+        Verb(id: "mfc140", title: "MFC 14", note: "일부 국내 유틸리티·프로그램"),
     ]),
     ("글꼴·언어", [
-        Verb(id: "cjkfonts", title: "한중일 글꼴", note: "한글·일본어 깨짐(□□) 해결"),
+        Verb(id: "cjkfonts", title: "한중일 글꼴", note: "한글·일본어 글자 깨짐(□□) 해결"),
         Verb(id: "fakejapanese", title: "일본어 글꼴 별칭", note: "MS Gothic·Meiryo 추가 보완"),
-        Verb(id: "corefonts", title: "MS 기본 글꼴", note: "Arial·Times 등"),
+        Verb(id: "corefonts", title: "MS 기본 글꼴", note: "Arial·Times New Roman 등"),
     ]),
     ("윈도우 버전", [
         Verb(id: "win11", title: "Windows 11로 표시", note: "기본값"),
-        Verb(id: "win10", title: "Windows 10으로 표시", note: "11을 거부하는 프로그램"),
-        Verb(id: "win7", title: "Windows 7로 표시", note: "옛 게임"),
+        Verb(id: "win10", title: "Windows 10으로 표시", note: "Windows 11을 거부하는 프로그램용"),
+        Verb(id: "win7", title: "Windows 7로 표시", note: "구형 게임·프로그램용"),
     ]),
 ]
 
@@ -301,7 +301,7 @@ final class PC: ObservableObject {
                     DispatchQueue.main.async {
                         self.idleSleeping = false
                         if stopped {
-                            self.say("유휴 \(mins)분 경과: 백그라운드 엔진을 절전해 메모리(\(ram))를 회수했어요")
+                            self.say("유휴 \(mins)분 경과: 백그라운드 엔진 절전 완료 (메모리 \(ram) 회수)")
                             self.usage = .empty
                             self.running = []
                         }
@@ -313,12 +313,12 @@ final class PC: ObservableObject {
 
     func sleepNow() {
         guard busy == nil else { return }
-        guard running.isEmpty else { say("✗ 실행 중인 프로그램이 있어 절전할 수 없어요"); return }
+        guard running.isEmpty else { say("✗ 실행 중인 프로그램이 있어 절전할 수 없습니다."); return }
         let prefix = bottle, ram = Resources.formatRAM(usage.totalRAMMB)
         job("대기 엔진 절전") {
-            guard Procs.running(prefix).isEmpty else { throw LiquorError("실행 중인 프로그램이 있어요") }
-            if !stopBottle(prefix: prefix) { throw LiquorError("엔진이 시간 안에 꺼지지 않았어요") }
-            DispatchQueue.main.async { self.say("백그라운드 엔진을 꺼서 메모리(\(ram))를 회수했어요") }
+            guard Procs.running(prefix).isEmpty else { throw LiquorError("실행 중인 프로그램이 있습니다.") }
+            if !stopBottle(prefix: prefix) { throw LiquorError("엔진 종료 시간 초과") }
+            DispatchQueue.main.async { self.say("백그라운드 엔진 절전 완료 (메모리 \(ram) 회수)") }
         }
     }
 
@@ -338,23 +338,23 @@ final class PC: ObservableObject {
     }
 
     func clearCaches() {
-        guard running.isEmpty else { say("✗ 실행 중인 프로그램을 끈 뒤 캐시를 비우세요"); return }
+        guard running.isEmpty else { say("✗ 실행 중인 프로그램을 종료한 뒤 캐시를 비우십시오."); return }
         let prefix = bottle
         job("셰이더·영상 캐시 비우기") {
-            guard Procs.running(prefix).isEmpty else { throw LiquorError("실행 중인 프로그램이 있어요") }
+            guard Procs.running(prefix).isEmpty else { throw LiquorError("실행 중인 프로그램이 있습니다.") }
             _ = stopBottle(prefix: prefix)
             let freed = Resources.clearCache(prefix: prefix)
-            DispatchQueue.main.async { self.say("캐시 \(Resources.formatBytes(freed)) 비움 (다음 실행 시 자동 재생성)") }
+            DispatchQueue.main.async { self.say("캐시 \(Resources.formatBytes(freed)) 정리 완료 (다음 실행 시 자동 재생성)") }
         }
     }
 
     func clearTempFiles() {
-        guard running.isEmpty else { say("✗ 실행 중인 프로그램을 끈 뒤 임시 파일을 비우세요"); return }
+        guard running.isEmpty else { say("✗ 실행 중인 프로그램을 종료한 뒤 임시 파일을 비우십시오."); return }
         let prefix = bottle
         job("임시 설치 파일 비우기") {
-            guard Procs.running(prefix).isEmpty else { throw LiquorError("실행 중인 프로그램이 있어요") }
+            guard Procs.running(prefix).isEmpty else { throw LiquorError("실행 중인 프로그램이 있습니다.") }
             let freed = Resources.clearTemp(prefix: prefix)
-            DispatchQueue.main.async { self.say("임시 파일 \(Resources.formatBytes(freed)) 비움") }
+            DispatchQueue.main.async { self.say("임시 파일 \(Resources.formatBytes(freed)) 정리 완료") }
         }
     }
 
@@ -362,16 +362,17 @@ final class PC: ObservableObject {
         job("실행 기록 비우기") {
             let freed = Resources.clearLogs()
             self.steamWatcher.with { $0.reset() }
-            DispatchQueue.main.async { self.say("실행 기록 \(Resources.formatBytes(freed)) 비움") }
+            DispatchQueue.main.async { self.say("실행 기록 \(Resources.formatBytes(freed)) 정리 완료") }
         }
     }
 
     // MARK: actions
 
     func launch(_ path: String) {
-        guard busy == nil else { say("⏳ \(busy!) 중이라 실행하지 않았어요"); return }
+        guard busy == nil else { say("⏳ \(busy!) 진행 중이므로 실행을 보류했습니다."); return }
+        guard EngineManager.isEngineInstalled() else { say("✗ Liquor 엔진이 설치되지 않았습니다."); return }
         let ext = (path as NSString).pathExtension.lowercased()
-        guard runnableExt.contains(ext) else { say("✗ 실행할 수 없는 파일이에요: \((path as NSString).lastPathComponent)"); return }
+        guard runnableExt.contains(ext) else { say("✗ 지원하지 않는 파일 형식입니다: \((path as NSString).lastPathComponent)"); return }
         let name = (path as NSString).lastPathComponent
         // the computer only sees Downloads: a file elsewhere on the Mac is copied in (APFS clone, instant)
         // unpacked game folders have sibling DLLs/archives, so offer 1-click APFS folder clone into C:\Games
@@ -381,7 +382,7 @@ final class PC: ObservableObject {
                 if isSafeGameFolder(dir) {
                     pendingFolderImport = path
                 } else {
-                    say("✗ 이 실행 파일 옆에 게임 데이터/DLL이 있어요. 전용 폴더로 묶어 다운로드 폴더(~/Downloads)나 C 드라이브에 옮겨서 실행하세요.")
+                    say("✗ 실행 파일 옆에 게임 데이터/DLL이 있습니다. 전용 폴더로 묶어 다운로드(~/Downloads) 또는 C 드라이브로 옮긴 뒤 실행하십시오.")
                 }
                 return
             }
@@ -389,15 +390,15 @@ final class PC: ObservableObject {
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             try? FileManager.default.removeItem(atPath: dest)
             do { try FileManager.default.copyItem(atPath: path, toPath: dest) }
-            catch { say("✗ 컴퓨터 안으로 복사하지 못했어요: \(error.localizedDescription)"); return }
-            say("다운로드 폴더 밖 파일이라 컴퓨터 안(C:\\설치 파일)에 복사해서 실행해요")
+            catch { say("✗ C 드라이브 복사 실패: \(error.localizedDescription)"); return }
+            say("다운로드 폴더 외부 파일이므로 C:\\설치 파일로 복사 후 실행합니다.")
             return launch(dest)
         }
         let log = "\(logDir)/\((name as NSString).deletingPathExtension).log"
         // run from the program's own folder: many games load files by relative path
         let cwd = (ext == "lnk" || ext == "url") ? nil : (path as NSString).deletingLastPathComponent
         let urlTarget = ext == "url" ? parseURLShortcut(path)?.url : nil
-        if ext == "url" && urlTarget == nil { say("✗ 바로가기 주소(URL)를 읽지 못했어요: \(name)"); return }
+        if ext == "url" && urlTarget == nil { say("✗ 바로가기 URL을 읽을 수 없습니다: \(name)"); return }
         // exe via start /wait: the program then runs from a WinPC-icon bundle link (engine), exit code still comes back
         let prefix = bottle
         let exe = Self.exeName(path)
@@ -447,7 +448,7 @@ final class PC: ObservableObject {
                     currentGraphics: usedGraphics, nextGraphics: Self.nextGraphics(after: usedGraphics)
                 )
                 DispatchQueue.main.async {
-                    self.say("✗ \(name) 이(가) 바로 꺼졌어요 (종료 코드 \(code)) — \(diag.summary)")
+                    self.say("✗ \(name) 비정상 종료 (종료 코드 \(code)) — \(diag.summary)")
                     if let d = diag.detail { self.say("   안내: \(d)") }
                     tail.forEach { self.say("   \($0)") }
                     if Self.exeName(path) != nil || diag.action != .infoOnly { self.retry = (path, diag) }
@@ -516,7 +517,7 @@ final class PC: ObservableObject {
     }
     @discardableResult
     private func updateProfile(_ path: String, mutate: (inout [String: Any]) -> Void) -> String? {
-        guard let name = Self.exeName(path) else { say("✗ 이 바로가기의 실행 파일을 찾지 못했어요"); return nil }
+        guard let name = Self.exeName(path) else { say("✗ 바로가기의 대상 실행 파일을 찾을 수 없습니다."); return nil }
         var all = (try? JSONSerialization.jsonObject(with: FileManager.default.contents(atPath: profilesFile) ?? Data())) as? [String: Any] ?? [:]
         var p = all[name] as? [String: Any] ?? [:]
         mutate(&p)
@@ -532,12 +533,12 @@ final class PC: ObservableObject {
     /// Saves (or clears with nil) the translator for one program in profiles.json; used at its next start.
     func setGraphics(_ path: String, _ g: String?) {
         guard let name = updateProfile(path, mutate: { $0["graphics"] = g }) else { return }
-        say("\(name): 그래픽 엔진 \(g ?? "자동") — 다음 실행부터 적용")
+        say("\(name): 그래픽 엔진 \(g ?? "자동") 지정 (다음 실행부터 적용)")
     }
     /// Saves (or clears with nil) the locale (e.g. ja_JP.UTF-8 for Shift-JIS games) for one program.
     func setLocale(_ path: String, _ locale: String?) {
         guard let name = updateProfile(path, mutate: { $0["locale"] = locale }) else { return }
-        say("\(name): 언어(로케일) \(locale ?? "컴퓨터 기본") — 다음 실행부터 적용")
+        say("\(name): 로케일 \(locale ?? "기본") 지정 (다음 실행부터 적용)")
     }
     /// APFS-clones an unpacked game folder into C:\Games\<folder> and launches the exe inside it.
     func importFolderAndLaunch(_ exePath: String) {
@@ -545,7 +546,7 @@ final class PC: ObservableObject {
         let srcDir = (exePath as NSString).deletingLastPathComponent
         let folderName = (srcDir as NSString).lastPathComponent
         let exeName = (exePath as NSString).lastPathComponent
-        guard isSafeGameFolder(srcDir) else { say("✗ 이 폴더는 통째로 가져올 수 없어요"); return }
+        guard isSafeGameFolder(srcDir) else { say("✗ 시스템·루트 폴더는 통째로 가져올 수 없습니다."); return }
         let gamesRoot = "\(bottle)/drive_c/Games"
         var destDir = "\(gamesRoot)/\(folderName)"
         var n = 2
@@ -567,22 +568,22 @@ final class PC: ObservableObject {
     /// Saves (or clears with nil) extra launch arguments (e.g. --no-sandbox) for one program.
     func setArgs(_ path: String, _ args: String?) {
         guard let name = updateProfile(path, mutate: { $0["args"] = args }) else { return }
-        say("\(name): 실행 옵션 \(args ?? "없음") — 다음 실행부터 적용")
+        say("\(name): 실행 옵션 \(args ?? "없음") 지정 (다음 실행부터 적용)")
     }
     /// Toggles per-program Wine export hiding (WINPC_HIDE_WINE=1) in profiles.json.
     func setHideWine(_ path: String, _ hide: Bool) {
         guard let name = updateProfile(path, mutate: { $0["hideWine"] = hide ? true : nil }) else { return }
-        say("\(name): Wine 환경 숨김 \(hide ? "켬" : "끔") — 다음 실행부터 적용")
+        say("\(name): Wine 환경 숨김 \(hide ? "켬" : "끔") (다음 실행부터 적용)")
     }
     /// Toggles per-program game keyboard mode (WINPC_NO_IME=1: WASD/keys work in Korean input source).
     func setNoIME(_ path: String, _ disable: Bool) {
         guard let name = updateProfile(path, mutate: { $0["noIME"] = disable ? true : nil }) else { return }
-        say("\(name): 게임 키보드 모드(한/영 무관) \(disable ? "켬" : "끔") — 다음 실행부터 적용")
+        say("\(name): 게임 키보드 모드 \(disable ? "켬" : "끔") (다음 실행부터 적용)")
     }
     /// Clears all per-program overrides (graphics, locale, args) for one program back to automatic defaults.
     func clearProfile(_ path: String) {
         guard let name = updateProfile(path, mutate: { $0.removeAll() }) else { return }
-        say("\(name): 개별 설정을 모두 자동(기본)으로 초기화했어요")
+        say("\(name): 개별 설정 초기화 완료")
     }
 
     /// Last meaningful lines of a run log (drops MoltenVK/Vulkan chatter).
@@ -603,14 +604,14 @@ final class PC: ObservableObject {
     }
 
     func pin(_ path: String) {
-        guard runnableExt.contains((path as NSString).pathExtension.lowercased()) else { say("✗ 고정할 수 없는 파일이에요"); return }
-        guard reachable(path) else { say("✗ 이 컴퓨터는 맥의 다운로드 폴더만 봐요. 다운로드나 컴퓨터 안(C:)의 프로그램을 고정하세요"); return }
+        guard runnableExt.contains((path as NSString).pathExtension.lowercased()) else { say("✗ 고정할 수 없는 파일 형식입니다."); return }
+        guard reachable(path) else { say("✗ 다운로드 폴더(~/Downloads) 또는 C 드라이브 내부의 프로그램만 고정할 수 있습니다."); return }
         var p = pins(); if !p.contains(path) { p.append(path) }; setPins(p) }
     func unpin(_ path: String) { setPins(pins().filter { $0 != path }) }
 
     /// One job at a time; a thrown error is shown, never reported as done.
     func job(_ title: String, _ work: @escaping @Sendable () throws -> Void, then: (@MainActor () -> Void)? = nil) {
-        guard busy == nil else { say("⏳ \(busy!) 중이라 '\(title)'은(는) 건너뛰었어요"); return }
+        guard busy == nil else { say("⏳ \(busy!) 진행 중이므로 '\(title)' 작업을 건너뛰었습니다."); return }
         busy = title
         say("▶ \(title)")
         DispatchQueue.global().async {
@@ -618,7 +619,7 @@ final class PC: ObservableObject {
             do { try work() } catch { err = error }
             DispatchQueue.main.async {
                 self.busy = nil
-                if let err { self.say("✗ \(title) 실패: \(err)") } else { self.say("✓ \(title) 끝") }
+                if let err { self.say("✗ \(title) 실패: \(err)") } else { self.say("✓ \(title) 완료") }
                 if err == nil, let then { then() } else { self.reload() }
             }
         }
@@ -626,39 +627,39 @@ final class PC: ObservableObject {
 
     func shutdown() {
         let prefix = bottle
-        job("\(pcName) 끄기") {
-            if !stopBottle(prefix: prefix) { throw LiquorError("시간 안에 꺼지지 않았어요") }
+        job("\(pcName) 종료") {
+            if !stopBottle(prefix: prefix) { throw LiquorError("종료 시간 초과") }
             try Self.maintain(prefix: prefix) { m in DispatchQueue.main.async { self.say(m) } }   // off now: good moment
         }
     }
 
     /// Work that needs the computer off: old-engine leftovers, Downloads-only sharing, CJK fonts, MetalFX sync.
     nonisolated static func maintain(prefix: String, say: @escaping @Sendable (String) -> Void) throws {
-        if try migrateUserName(prefix: prefix) { say("윈도우 사용자 이름을 User 로 바꿨어요 (바꾸기 전 스냅샷 있음)") }
+        if try migrateUserName(prefix: prefix) { say("Windows 사용자 계정을 User로 마이그레이션했습니다 (변경 전 스냅샷 저장됨).") }
         let cleaned = cleanLegacy(prefix: prefix)
-        if !cleaned.isEmpty { say("정리: \(cleaned.joined(separator: ", ")) (옛 파일은 휴지통)") }
+        if !cleaned.isEmpty { say("정리 완료: \(cleaned.joined(separator: ", ")) (기존 파일은 휴지통으로 이동)") }
         if isolationPending(prefix: prefix) {
             if Procs.pidsInBottle(prefix).isEmpty {
                 applyIsolation(prefix: prefix)
-                say("맥과 연결된 폴더: 다운로드만 (윈도우에서 C:\\users\\User\\Downloads, D:)")
+                say("공유 폴더 격리 적용: 다운로드 폴더만 연결 (C:\\users\\User\\Downloads, D:)")
             } else {
-                say("맥 폴더 연결 정리는 컴퓨터를 끈 뒤에 해요")
+                say("공유 폴더 격리는 Windows PC 종료 후 적용됩니다.")
             }
         }
         if fontsPending(prefix: prefix), Procs.pidsInBottle(prefix).isEmpty {
             try importReg(cjkFontsReg, prefix: prefix)
-            say("일본어·한국어 게임 글꼴 매핑(Hiragino·AppleMyungjo)을 적용했어요")
+            say("한국어·일본어 글꼴 매핑(Hiragino·AppleMyungjo) 적용 완료")
         }
         if metalFXPending(prefix: prefix), Procs.pidsInBottle(prefix).isEmpty {
             let cf = confPath(prefix: prefix)
             var vars = Conf.envVars(file: cf)
             vars["WINPC_METALFX"] = "1"
             try Conf.setEnvVars(vars, file: cf)
-            say("고해상도 컴퓨터에 MetalFX 자동 적용을 켰어요")
+            say("고해상도 모드에 MetalFX 자동 업스케일링 적용 완료")
         }
         if gamepadPending(prefix: prefix), Procs.pidsInBottle(prefix).isEmpty {
             try importReg(winebusReg(disableHidraw: true), prefix: prefix)
-            say("게임패드 중복 입력 방지(SDL2 단독)를 적용했어요")
+            say("게임패드 중복 입력 방지(SDL2 단독) 적용 완료")
         }
     }
 
@@ -667,7 +668,7 @@ final class PC: ObservableObject {
     /// Switch while nothing runs in the background, so a job never acts on the wrong computer.
     func switchPC(_ name: String) {
         guard name != pcName else { return }
-        guard busy == nil else { say("⏳ \(busy!) 중이라 컴퓨터를 바꾸지 않았어요"); current = pcName; return }
+        guard busy == nil else { say("⏳ \(busy!) 진행 중이므로 컴퓨터를 전환하지 않았습니다."); current = pcName; return }
         // the computer we leave keeps running programs, but an idle warm server would stay on forever
         let old = bottle, idle = running.isEmpty
         if idle { DispatchQueue.global().async { if Procs.running(old).isEmpty { _ = stopBottle(prefix: old) } } }
@@ -682,9 +683,19 @@ final class PC: ObservableObject {
 
     func downloadEngine() {
         job("Liquor 엔진 다운로드") {
-            try EngineManager.downloadAndInstallEngine { msg in
-                DispatchQueue.main.async { self.say(msg) }
-            }
+            try EngineManager.downloadAndInstallEngine(
+                onStatus: { msg in
+                    DispatchQueue.main.async {
+                        if self.busy != nil { self.busy = msg }
+                        self.say(msg)
+                    }
+                },
+                onProgress: { progress in
+                    DispatchQueue.main.async {
+                        if self.busy != nil { self.busy = progress }
+                    }
+                }
+            )
         } then: {
             self.reload()
             if self.pcs.isEmpty { self.createPC(firstPCName) }
@@ -696,7 +707,7 @@ final class PC: ObservableObject {
         p.canChooseFiles = true
         p.canChooseDirectories = true
         p.allowedContentTypes = [.diskImage, .folder]
-        p.message = "Apple 공식 Game Porting Toolkit (.dmg 또는 압축 해제 폴더)을 선택하세요."
+        p.message = "Apple 공식 Game Porting Toolkit(.dmg 또는 압축 해제 폴더)을 선택하십시오."
         guard p.runModal() == .OK, let path = p.url?.path else { return }
         job("Apple GPTK (D3DMetal) 가져오기") {
             try EngineManager.importGPTK(from: path) { msg in
@@ -710,18 +721,18 @@ final class PC: ObservableObject {
     func createPC(_ raw: String) {
         let name = raw.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.hasPrefix(".") else {
-            say("✗ 쓸 수 없는 이름이에요: \(raw)"); return
+            say("✗ 사용할 수 없는 이름입니다: \(raw)"); return
         }
-        guard !pcNames().contains(name) else { say("✗ 같은 이름의 컴퓨터가 있어요: \(name)"); return }
+        guard !pcNames().contains(name) else { say("✗ 동일한 이름의 컴퓨터가 이미 존재합니다: \(name)"); return }
         let path = pcPath(name)
-        job("새 컴퓨터 만들기: \(name)") {
+        job("새 컴퓨터 생성: \(name)") {
             try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
             try "[EnvironmentVariables]\n\"WINEMSYNC\" = \"1\"\n"   // graphics unset = auto per program
                 .write(toFile: "\(path)/winpc.conf", atomically: true, encoding: .utf8)
             let r = sh(wineExe, ["wineboot", "-i"], env: ["WINEPREFIX": path], timeout: 600)
             _ = stopBottle(prefix: path)
             if r.ok { prepareEngine(prefix: path); applyIsolation(prefix: path); try applyWinLook(prefix: path) }
-            if !r.ok || !FileManager.default.fileExists(atPath: "\(path)/drive_c") { throw LiquorError("윈도우 설치 실패 (코드 \(r.code))") }
+            if !r.ok || !FileManager.default.fileExists(atPath: "\(path)/drive_c") { throw LiquorError("Windows 환경 초기화 실패 (코드 \(r.code))") }
         } then: {
             if pcName == name { self.reload(); self.maintainAndWarm() }
             else { self.switchPC(name) }
@@ -730,11 +741,11 @@ final class PC: ObservableObject {
 
     /// Moves the computer (and its snapshots) to the Trash. Not the current one.
     func deletePC(_ name: String) {
-        guard name != pcName else { say("✗ 지금 쓰는 컴퓨터는 지울 수 없어요. 다른 컴퓨터로 바꾼 뒤 지우세요"); return }
+        guard name != pcName else { say("✗ 현재 선택된 컴퓨터는 삭제할 수 없습니다. 다른 컴퓨터로 전환한 뒤 삭제하십시오."); return }
         let path = pcPath(name)
         let snaps = name == firstPCName ? "\(support)/Snapshots" : "\(support)/PCSnapshots/\(name)"
-        job("컴퓨터 지우기: \(name)") {
-            guard stopBottle(prefix: path) else { throw LiquorError("\(name)이(가) 꺼지지 않았어요") }
+        job("컴퓨터 삭제: \(name)") {
+            guard stopBottle(prefix: path) else { throw LiquorError("\(name) 종료 시간 초과") }
             try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
             if FileManager.default.fileExists(atPath: snaps) { try FileManager.default.trashItem(at: URL(fileURLWithPath: snaps), resultingItemURL: nil) }
         }
@@ -749,9 +760,9 @@ final class PC: ObservableObject {
 
     func installVerbs(_ verbs: [String]) {
         guard !verbs.isEmpty else { return }
-        guard let wt = winetricksBin else { say("✗ winetricks가 없어요: brew install winetricks"); return }
+        guard let wt = winetricksBin else { say("✗ winetricks 미설치: 터미널에서 'brew install winetricks' 실행 필요"); return }
         let bad = verbs.filter { $0.range(of: #"^[A-Za-z0-9_=.-]+$"#, options: .regularExpression) == nil }
-        guard bad.isEmpty else { say("✗ 이상한 항목: \(bad.joined(separator: " "))"); return }
+        guard bad.isEmpty else { say("✗ 유효하지 않은 항목: \(bad.joined(separator: " "))"); return }
         let prefix = bottle, snap = snaps
         job("패치 설치: \(verbs.joined(separator: ", "))") {
             if freeDiskGB() > 5, FileManager.default.fileExists(atPath: "\(prefix)/drive_c") {
@@ -773,15 +784,15 @@ final class PC: ObservableObject {
     }
 
     func installSteam() {
-        guard freeGB > 5 else { say("✗ 디스크 여유가 \(Int(freeGB))GB라 Steam 설치를 멈췄어요 (5GB 이상 필요)"); return }
+        guard freeGB > 5 else { say("✗ 디스크 여유 공간 부족(\(Int(freeGB))GB) — Steam 설치에는 최소 5GB 필요"); return }
         job("Steam 설치") {
             let (f, wf) = winTempFile("SteamSetup.exe")
             defer { try? FileManager.default.removeItem(atPath: f) }
             let d = sh("/usr/bin/curl", ["-fsSL", "--max-time", "300", "-o", f,
                                          "https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe"], timeout: 320)
-            if !d.ok { throw LiquorError("Steam 설치 파일 받기 실패 (curl \(d.code))") }
+            if !d.ok { throw LiquorError("Steam 설치 파일 다운로드 실패 (curl \(d.code))") }
             let r = sh(wineExe, [wf, "/S"], timeout: 900)
-            if !r.ok { throw LiquorError("Steam 설치 프로그램 코드 \(r.code)") }
+            if !r.ok { throw LiquorError("Steam 설치 프로그램 오류 (코드 \(r.code))") }
         }
     }
 
@@ -862,9 +873,9 @@ struct DesktopTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Button { if let f = pickFile(["exe", "msi", "bat", "cmd"]) { pc.launch(f) } } label: { Label("프로그램 설치·실행", systemImage: "square.and.arrow.down") }.disabled(pc.busy != nil)
-                Button { if let f = pickFile(["exe"]) { pc.pin(f) } } label: { Label("목록에 고정", systemImage: "pin") }.disabled(pc.busy != nil)
-                Button { pc.installSteam() } label: { Label("Steam 설치", systemImage: "gamecontroller") }.disabled(pc.busy != nil)
+                Button { if let f = pickFile(["exe", "msi", "bat", "cmd"]) { pc.launch(f) } } label: { Label("프로그램 설치·실행", systemImage: "square.and.arrow.down") }.disabled(pc.busy != nil || !pc.engineReady)
+                Button { if let f = pickFile(["exe"]) { pc.pin(f) } } label: { Label("목록에 고정", systemImage: "pin") }.disabled(pc.busy != nil || !pc.engineReady)
+                Button { pc.installSteam() } label: { Label("Steam 설치", systemImage: "gamecontroller") }.disabled(pc.busy != nil || !pc.engineReady)
                 if pc.apps.count > 4 {
                     TextField("프로그램 검색", text: $query).textFieldStyle(.roundedBorder).frame(maxWidth: 160)
                 }
@@ -873,25 +884,27 @@ struct DesktopTab: View {
                 Button { pc.reload() } label: { Image(systemName: "arrow.clockwise") }.help("새로고침").disabled(pc.busy != nil)
             }
             HStack(spacing: 8) {
-                Button("C 드라이브") { NSWorkspace.shared.open(URL(fileURLWithPath: "\(bottle)/drive_c")) }
-                Button("탐색기") { wine(["explorer"]) }
-                Button("작업 관리자") { wine(["taskmgr"]) }
-                Button("명령 프롬프트") { wine(["wineconsole", "cmd"]) }
-                Button("제어판") { wine(["control"]) }
-                Menu("고급") {
-                    Button("레지스트리 편집기") { wine(["regedit"]) }
-                    Button("호환 설정 (윈도우 버전·DLL)") { wine(["winecfg"]) }
-                    Button("윈도우 11 모양 다시 적용") { pc.job("윈도우 11 모양 적용") { try applyWinLook() } }
-                }.fixedSize()
+                Group {
+                    Button("C 드라이브") { NSWorkspace.shared.open(URL(fileURLWithPath: "\(bottle)/drive_c")) }
+                    Button("탐색기") { wine(["explorer"]) }
+                    Button("작업 관리자") { wine(["taskmgr"]) }
+                    Button("명령 프롬프트") { wine(["wineconsole", "cmd"]) }
+                    Button("제어판") { wine(["control"]) }
+                    Menu("고급") {
+                        Button("레지스트리 편집기") { wine(["regedit"]) }
+                        Button("호환 설정 (윈도우 버전·DLL)") { wine(["winecfg"]) }
+                        Button("윈도우 11 모양 다시 적용") { pc.job("윈도우 11 모양 적용") { try applyWinLook() } }
+                    }.fixedSize()
+                }.disabled(pc.busy != nil || !pc.engineReady)
                 Button("실행 기록") { try? FileManager.default.createDirectory(atPath: logDir, withIntermediateDirectories: true)
-                    NSWorkspace.shared.open(URL(fileURLWithPath: logDir)) }
-            }.controlSize(.small).disabled(pc.busy != nil)
+                    NSWorkspace.shared.open(URL(fileURLWithPath: logDir)) }.disabled(pc.busy != nil)
+            }.controlSize(.small)
             ScrollView {
                 if !pc.engineReady {
                     VStack(spacing: 12) {
                         Image(systemName: "arrow.down.circle").font(.system(size: 36)).foregroundStyle(.tint)
-                        Text("Liquor 엔진이 아직 설치되지 않았어요").font(.headline)
-                        Text("GitHub Releases에서 오픈소스 Liquor 엔진(Wine 10 + DXMT + DXVK + GStreamer, 약 283 MB)을 자동으로 내려받아 설치해요.")
+                        Text("Liquor 엔진 미설치").font(.headline)
+                        Text("GitHub Releases에서 오픈소스 Liquor 엔진(Wine 10 + DXMT + DXVK + GStreamer, 약 283 MB)을 자동으로 내려받아 설치합니다.")
                             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
                         Button { pc.downloadEngine() } label: { Label("Liquor 엔진 자동 다운로드·설치", systemImage: "arrow.down.circle.fill") }
                             .buttonStyle(.borderedProminent).disabled(pc.busy != nil)
@@ -899,15 +912,22 @@ struct DesktopTab: View {
                 } else if pc.pcs.isEmpty {
                     VStack(spacing: 12) {
                         Image(systemName: "desktopcomputer").font(.system(size: 36)).foregroundStyle(.tint)
-                        Text("첫 Windows PC를 만들어 시작하세요").font(.headline)
-                        Text("다운로드 폴더만 공유되는 깨끗한 Windows 11 호환 보틀이 1~2분 안에 생성돼요.")
+                        Text("생성된 Windows PC 없음").font(.headline)
+                        Text("다운로드 폴더만 공유되는 독립된 Windows 11 호환 환경이 1~2분 내에 생성됩니다.")
                             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440)
-                        Button { pc.createPC(firstPCName) } label: { Label("첫 Windows PC 만들기", systemImage: "plus.circle.fill") }
+                        Button { pc.createPC(firstPCName) } label: { Label("첫 Windows PC 생성", systemImage: "plus.circle.fill") }
                             .buttonStyle(.borderedProminent).disabled(pc.busy != nil)
                     }.frame(maxWidth: .infinity).padding(.top, 48)
                 } else if pc.apps.isEmpty {
-                    Text("설치한 프로그램이 여기 아이콘으로 나와요.\n.exe 파일을 이 창에 끌어다 놓으면 바로 실행돼요.")
-                        .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 60).multilineTextAlignment(.center)
+                    VStack(spacing: 8) {
+                        Image(systemName: "square.grid.2x2").font(.system(size: 30)).foregroundStyle(.secondary)
+                        Text("설치된 프로그램이 없습니다.").font(.headline)
+                        Text("상단 [프로그램 설치·실행]을 누르거나 .exe / .msi 파일을 이 영역으로 끌어다 놓으십시오.")
+                            .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
+                    }.frame(maxWidth: .infinity).padding(.top, 56)
+                } else {
+                    Text("더블클릭으로 실행 · 아이콘 우클릭으로 그래픽 엔진, 언어, 게임 키보드 모드 개별 설정")
+                        .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.top, 8)
                 }
                 LazyVGrid(columns: cols, spacing: 18) {
                     ForEach(filteredApps) { a in
@@ -952,7 +972,7 @@ struct DesktopTab: View {
                             }
                             Menu("언어(로케일) 지정") {
                                 Button("컴퓨터 기본") { pc.setLocale(a.path, nil) }
-                                Button("일본어 (Shift-JIS · 야겜)") { pc.setLocale(a.path, "ja_JP.UTF-8") }
+                                Button("일본어 (Shift-JIS · 비주얼 노벨)") { pc.setLocale(a.path, "ja_JP.UTF-8") }
                                 Button("한국어") { pc.setLocale(a.path, "ko_KR.UTF-8") }
                                 Button("영어") { pc.setLocale(a.path, "en_US.UTF-8") }
                             }
@@ -1021,21 +1041,21 @@ struct DesktopTab: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("다시 시작") { pc.reboot() }.disabled(pc.busy != nil)
-                Button(role: .destructive) { confirmOff = true } label: { Label("전원 끄기", systemImage: "power") }.disabled(pc.busy != nil)
+                Button("다시 시작") { pc.reboot() }.disabled(pc.busy != nil || !pc.engineReady)
+                Button(role: .destructive) { confirmOff = true } label: { Label("전원 끄기", systemImage: "power") }.disabled(pc.busy != nil || !pc.engineReady)
             }.font(.callout)
         }
         .padding()
-        .alert("\(pc.current)을(를) 끌까요?", isPresented: $confirmOff) {
-            Button("끄기", role: .destructive) { pc.shutdown() }
+        .alert("\(pc.current) 종료 확인", isPresented: $confirmOff) {
+            Button("종료", role: .destructive) { pc.shutdown() }
             Button("취소", role: .cancel) {}
-        } message: { Text("실행 중인 윈도우 프로그램이 모두 저장 없이 꺼져요.") }
-        .alert("게임 폴더를 컴퓨터 안으로 가져올까요?", isPresented: Binding(get: { pc.pendingFolderImport != nil }, set: { if !$0 { pc.pendingFolderImport = nil } })) {
-            Button("복제해서 바로 실행") { if let p = pc.pendingFolderImport { pc.importFolderAndLaunch(p) } }
+        } message: { Text("실행 중인 모든 Windows 프로그램이 저장 없이 종료됩니다.") }
+        .alert("게임 폴더 가져오기", isPresented: Binding(get: { pc.pendingFolderImport != nil }, set: { if !$0 { pc.pendingFolderImport = nil } })) {
+            Button("복제 후 실행") { if let p = pc.pendingFolderImport { pc.importFolderAndLaunch(p) } }
             Button("취소", role: .cancel) { pc.pendingFolderImport = nil }
         } message: {
             let folder = pc.pendingFolderImport.map { (($0 as NSString).deletingLastPathComponent as NSString).lastPathComponent } ?? ""
-            Text("실행 파일 옆에 게임 데이터/DLL이 있어요.\n'\(folder)' 폴더를 C:\\Games 안으로 APFS 복제(즉시 완료·추가 용량 거의 없음)해서 실행하고 목록에 고정할까요?")
+            Text("실행 파일과 같은 폴더에 게임 데이터/DLL이 있습니다.\n'\(folder)' 폴더를 C:\\Games로 APFS 복제(즉시 완료·추가 용량 거의 없음)한 뒤 실행하고 목록에 고정합니다.")
         }
     }
 }
@@ -1043,103 +1063,108 @@ struct DesktopTab: View {
 struct GraphicsTab: View {
     @EnvironmentObject var pc: PC
     var body: some View {
-        Form {
-            Section("빠른 프리셋 (고른 뒤 아래 '저장' 클릭)") {
-                HStack(spacing: 8) {
-                    Button("저소음·발열 억제") {
-                        pc.backend = "auto"; pc.msync = true; pc.retina = false; pc.fpsCap = 60
-                        pc.dxr = false; pc.hud = false; pc.singleGamepad = true; pc.idleSleepMinutes = 5
+        VStack(spacing: 0) {
+            Form {
+                Section("빠른 프리셋") {
+                    HStack(spacing: 8) {
+                        Button("저소음·발열 억제") {
+                            pc.backend = "auto"; pc.msync = true; pc.retina = false; pc.fpsCap = 60
+                            pc.dxr = false; pc.hud = false; pc.singleGamepad = true; pc.idleSleepMinutes = 5
+                        }
+                        Button("균형 (권장)") {
+                            pc.backend = "auto"; pc.msync = true; pc.retina = false; pc.fpsCap = 60
+                            pc.dxr = false; pc.singleGamepad = true; pc.idleSleepMinutes = 10
+                        }
+                        Button("최대 성능") {
+                            pc.backend = "auto"; pc.msync = true; pc.retina = false; pc.fpsCap = 0
+                            pc.singleGamepad = true; pc.idleSleepMinutes = 10
+                        }
+                        Spacer()
                     }
-                    Button("균형 (권장)") {
-                        pc.backend = "auto"; pc.msync = true; pc.retina = false; pc.fpsCap = 60
-                        pc.dxr = false; pc.singleGamepad = true; pc.idleSleepMinutes = 10
+                    Text("저소음·발열 억제: 60 FPS 상한, 레티나 비활성, 5분 자동 절전. 프리셋 선택 후 하단 [설정 저장]을 누르십시오.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Section("그래픽 엔진") {
+                    Picker("DirectX 변환", selection: $pc.backend) {
+                        Text(pc.d3dmetalReady
+                             ? "자동 — 실행 파일별 자동 선택 (DX12→D3DMetal, DX11→DXMT, DX9→WineD3D)"
+                             : "자동 — 실행 파일별 자동 선택 (DX10~11→DXMT, DX9→WineD3D)").tag("auto")
+                        Text(pc.d3dmetalReady ? "D3DMetal — DX11/12 게임 (설치됨)" : "D3DMetal — 미설치 (아래에서 공식 Apple GPTK DMG 가져오기)").tag("d3dmetal")
+                        Text("DXMT — DX10/11 → Metal 직접 변환 (기본·오픈소스)").tag("dxmt")
+                        Text("DXVK — DX10~11 호환성 대안").tag("dxvk")
+                        Text("WineD3D — 구형 게임·호환성 우선").tag("wined3d")
+                    }.pickerStyle(.radioGroup)
+                    Toggle("레이 트레이싱 (DXR, D3DMetal 전용)", isOn: $pc.dxr).disabled(!pc.d3dmetalReady || !["auto", "d3dmetal"].contains(pc.backend))
+                    Toggle("셰이더 비동기 컴파일 (DXVK_ASYNC, DXVK 전용)", isOn: $pc.dxvkAsync).disabled(!["auto", "dxvk"].contains(pc.backend))
+                    Toggle("성능 표시 (Metal HUD: FPS·GPU)", isOn: $pc.hud)
+                    HStack(spacing: 10) {
+                        Button(pc.d3dmetalReady ? "Apple GPTK (D3DMetal) 다시 가져오기" : "Apple GPTK (D3DMetal) DMG 가져오기 (선택 · DX12용)") {
+                            pc.importGPTK()
+                        }.disabled(pc.busy != nil || !pc.engineReady)
+                        if pc.d3dmetalReady { Text("설치됨").font(.caption).foregroundStyle(.green) }
                     }
-                    Button("최대 성능") {
-                        pc.backend = "auto"; pc.msync = true; pc.retina = false; pc.fpsCap = 0
-                        pc.singleGamepad = true; pc.idleSleepMinutes = 10
+                    Text("기본 탑재된 오픈소스 DXMT·DXVK·MoltenVK만으로 DX9~11 게임이 동작합니다. DirectX 12 지원이 필요하면 Apple Developer에서 받은 공식 GPTK DMG를 선택해 추가할 수 있습니다.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("프로그램별 설정 파일 열기 (profiles.json)") {
+                        if !FileManager.default.fileExists(atPath: profilesFile) {
+                            try? "{\n  \"예시.exe\": { \"graphics\": \"dxvk\", \"args\": \"\" }\n}\n".write(toFile: profilesFile, atomically: true, encoding: .utf8)
+                        }
+                        NSWorkspace.shared.open(URL(fileURLWithPath: profilesFile))
                     }
-                    Spacer()
                 }
-                Text("저소음·발열 억제는 60 FPS 상한·레티나 끔·5분 자동 절전으로 팬 소음과 배터리를 아껴요.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("그래픽 엔진") {
-                Picker("DirectX 변환", selection: $pc.backend) {
-                    Text(pc.d3dmetalReady
-                         ? "자동 — 프로그램마다 고름 (DX12→D3DMetal, DX11→DXMT, DX9→WineD3D)"
-                         : "자동 — 프로그램마다 고름 (DX10~11→DXMT, DX9→WineD3D)").tag("auto")
-                    Text(pc.d3dmetalReady ? "D3DMetal — DX11/12 게임 (설치됨)" : "D3DMetal — 미설치 (아래에서 공식 Apple GPTK DMG 가져오기)").tag("d3dmetal")
-                    Text("DXMT — DX10/11을 Metal로 직접 변환 (기본·오픈소스)").tag("dxmt")
-                    Text("DXVK — DX10~11, 호환성 대안").tag("dxvk")
-                    Text("WineD3D — 옛 게임·호환성 우선").tag("wined3d")
-                }.pickerStyle(.radioGroup)
-                Toggle("레이 트레이싱 (DXR, D3DMetal 전용)", isOn: $pc.dxr).disabled(!pc.d3dmetalReady || !["auto", "d3dmetal"].contains(pc.backend))
-                Toggle("셰이더 비동기 컴파일 (DXVK_ASYNC, DXVK 전용)", isOn: $pc.dxvkAsync).disabled(!["auto", "dxvk"].contains(pc.backend))
-                Toggle("성능 표시 (Metal HUD: FPS·GPU)", isOn: $pc.hud)
-                HStack(spacing: 10) {
-                    Button(pc.d3dmetalReady ? "Apple GPTK (D3DMetal) 다시 가져오기" : "Apple GPTK (D3DMetal) DMG 가져오기 (선택 · DX12용)") {
-                        pc.importGPTK()
-                    }.disabled(pc.busy != nil || !pc.engineReady)
-                    if pc.d3dmetalReady { Text("설치됨").font(.caption).foregroundStyle(.green) }
-                }
-                Text("Liquor는 오픈소스 DXMT·DXVK·MoltenVK만으로 바로 동작해요. DX12용 Apple D3DMetal은 라이선스상 동봉하지 않으며, Apple Developer에서 직접 받은 공식 GPTK DMG를 선택해 추가할 수 있어요.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Button("프로그램별 설정 파일 열기 (profiles.json)") {
-                    if !FileManager.default.fileExists(atPath: profilesFile) {
-                        try? "{\n  \"예시.exe\": { \"graphics\": \"dxvk\", \"args\": \"\" }\n}\n".write(toFile: profilesFile, atomically: true, encoding: .utf8)
+                Section("성능·화면·언어") {
+                    Toggle("MSync (CPU 동기화 가속, 권장)", isOn: $pc.msync)
+                    Toggle("고해상도 모드 (레티나 선명, DX11 게임은 MetalFX 자동 업스케일링)", isOn: $pc.retina)
+                    Picker("프레임 상한 (발열·배터리 절약)", selection: $pc.fpsCap) {
+                        Text("제한 없음").tag(0)
+                        Text("30 FPS").tag(30)
+                        Text("60 FPS (권장)").tag(60)
+                        Text("90 FPS").tag(90)
+                        Text("120 FPS").tag(120)
                     }
-                    NSWorkspace.shared.open(URL(fileURLWithPath: profilesFile))
+                    Text("프레임 상한은 DXMT·DXVK 백엔드에 적용됩니다(D3DMetal 게임은 게임 내 설정 사용).")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Picker("기본 언어 (로케일)", selection: $pc.defaultLocale) {
+                        Text("기본 (macOS 설정 · 한국어)").tag("default")
+                        Text("일본어 (Shift-JIS · 일본 게임 전용 PC)").tag("ja_JP.UTF-8")
+                        Text("한국어 (ko_KR.UTF-8)").tag("ko_KR.UTF-8")
+                        Text("영어 (en_US.UTF-8)").tag("en_US.UTF-8")
+                    }
                 }
-            }
-            Section("성능·화면·언어") {
-                Toggle("MSync (CPU 동기화 가속, 권장)", isOn: $pc.msync)
-                Toggle("고해상도 모드 (레티나 선명, DX11 게임은 MetalFX로 가볍게 확대)", isOn: $pc.retina)
-                Picker("프레임 상한 (발열·배터리 절약)", selection: $pc.fpsCap) {
-                    Text("제한 없음").tag(0)
-                    Text("30 FPS").tag(30)
-                    Text("60 FPS (권장)").tag(60)
-                    Text("90 FPS").tag(90)
-                    Text("120 FPS").tag(120)
+                Section("호환성·안티탬퍼") {
+                    Toggle("AVX / AVX2 CPU 확장 노출 (ROSETTA_ADVERTISE_AVX, 권장)", isOn: $pc.advertiseAVX)
+                    Toggle("32비트 대용량 메모리 4GB 허용 (구형·모드 게임 충돌 방지)", isOn: $pc.largeAddress)
+                    Toggle("Wine 환경 숨김 (유저모드 안티탬퍼·런처 탐지 회피)", isOn: $pc.hideWine)
+                    Text("AVX/AVX2는 최신 게임·UE5 실행에 필요합니다. Wine 환경 숨김은 wine_get_version 등 탐지 심볼을 숨기며(일부 유저모드 런처에 유효), 커널 드라이버 안티치트는 우회할 수 없습니다.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                Text("프레임 상한은 DXMT·DXVK에 적용돼요 (D3DMetal 게임은 게임 안 설정 사용).")
-                    .font(.caption).foregroundStyle(.secondary)
-                Picker("기본 언어 (로케일)", selection: $pc.defaultLocale) {
-                    Text("기본 (맥 설정 · 한국어)").tag("default")
-                    Text("일본어 (Shift-JIS · 일본 게임 전용 PC)").tag("ja_JP.UTF-8")
-                    Text("한국어 (ko_KR.UTF-8)").tag("ko_KR.UTF-8")
-                    Text("영어 (en_US.UTF-8)").tag("en_US.UTF-8")
+                Section("키보드·게임패드") {
+                    Toggle("⌘ Command 를 Ctrl 로 매핑", isOn: $pc.cmdIsCtrl)
+                    Toggle("⌥ Option 을 Alt 로 매핑", isOn: $pc.optIsAlt)
+                    Toggle("게임 키보드 모드 (한/영 전환 없이 WASD·영문키 항상 동작)", isOn: $pc.noIME)
+                    Text("Ctrl/Alt 단축키·Esc·Tab·화살표·커서 고정 3D 게임은 한글 입력 상태에서도 자동 동작합니다. 창 모드 2D 게임에서 WASD가 한글로 입력될 때 켜거나 프로그램 우클릭 메뉴에서 개별 지정하십시오.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Toggle("게임패드 중복 입력 방지 (SDL2 단독, 권장)", isOn: $pc.singleGamepad)
+                    Text("macOS IOHID와 SDL2 중복 인식으로 인한 버튼 이중 입력을 방지합니다. 특수 조이스틱이 인식되지 않을 때만 해제하십시오.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-            }
-            Section("호환성·안티탬퍼") {
-                Toggle("AVX / AVX2 CPU 확장 노출 (ROSETTA_ADVERTISE_AVX, 권장)", isOn: $pc.advertiseAVX)
-                Toggle("32비트 대용량 메모리 4GB 허용 (구형·모드 게임 충돌 방지)", isOn: $pc.largeAddress)
-                Toggle("Wine 환경 숨김 (유저모드 안티탬퍼·런처 탐지 회피)", isOn: $pc.hideWine)
-                Text("AVX/AVX2는 최신 게임·UE5·Denuvo 실행에 필요해요. Wine 환경 숨김은 wine_get_version 등 탐지 심볼을 숨기며(일부 유저모드 런처에 유효), 커널 드라이버 안티치트는 우회할 수 없어요.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("키보드·게임패드") {
-                Toggle("⌘ Command 를 Ctrl 로", isOn: $pc.cmdIsCtrl)
-                Toggle("⌥ Option 을 Alt 로", isOn: $pc.optIsAlt)
-                Toggle("게임 키보드 모드 (한/영 전환 없이 WASD·영문키 항상 동작)", isOn: $pc.noIME)
-                Text("Ctrl/Alt 단축키·Esc·Tab·화살표·커서 고정 3D 게임은 한글 모드에서도 자동 동작해요. 창 모드 2D 게임에서 WASD가 한글로 막힐 때 켜거나 프로그램 우클릭 메뉴에서 개별 지정하세요.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Toggle("게임패드 중복 입력 방지 (SDL2 단독, 권장)", isOn: $pc.singleGamepad)
-                Text("켜면 맥 IOHID와 SDL2가 동시에 잡혀 버튼이 두 번 눌리는 문제를 막아요. 특수 조이스틱이 안 잡히면 끄세요.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("직접 설정 (환경 변수, 한 줄에 이름=값)") {
-                TextEditor(text: $pc.customEnv).font(.system(.body, design: .monospaced)).frame(minHeight: 80)
-            }
+                Section("사용자 지정 환경 변수 (한 줄에 이름=값)") {
+                    TextEditor(text: $pc.customEnv).font(.system(.body, design: .monospaced)).frame(minHeight: 80)
+                }
+            }.formStyle(.grouped)
+            Divider()
             HStack {
-                Text("저장하면 실행 중인 윈도우 프로그램이 꺼지고, 다시 켤 때 적용돼요.").foregroundStyle(.secondary).font(.callout)
+                Text("저장 시 실행 중인 Windows 프로그램이 종료되며, 다음 실행부터 변경 사항이 적용됩니다.")
+                    .foregroundStyle(.secondary).font(.caption)
                 Spacer()
-                Button("저장") { pc.saveGraphicsAsking() }.keyboardShortcut("s").buttonStyle(.borderedProminent).disabled(pc.busy != nil)
-            }
-        }.formStyle(.grouped)
-        .alert("실행 중인 프로그램이 꺼져요", isPresented: $pc.confirmSave) {
-            Button("저장하고 끄기", role: .destructive) { pc.saveGraphics() }
+                Button("설정 저장") { pc.saveGraphicsAsking() }
+                    .keyboardShortcut("s").buttonStyle(.borderedProminent).disabled(pc.busy != nil || !pc.engineReady)
+            }.padding(.horizontal, 16).padding(.vertical, 10)
+        }
+        .alert("실행 중인 프로그램 종료 확인", isPresented: $pc.confirmSave) {
+            Button("종료 후 저장", role: .destructive) { pc.saveGraphics() }
             Button("취소", role: .cancel) {}
-        } message: { Text(pc.running.joined(separator: ", ")) }
+        } message: { Text("설정 적용을 위해 다음 프로그램을 종료합니다: \(pc.running.joined(separator: ", "))") }
     }
 }
 
@@ -1147,8 +1172,61 @@ struct CompatTab: View {
     @EnvironmentObject var pc: PC
     @State var picked: Set<String> = []
     @State var custom = ""
+
+    private let presets: [(title: String, note: String, verbs: [String])] = [
+        ("게임 기본 세트", "VC++ · DX9 · 셰이더 · 오디오 · 한중일 글꼴", ["vcrun2022", "d3dx9", "d3dcompiler_47", "xact", "cjkfonts"]),
+        ("동영상·컷신 코덱", "오프닝·컷신 검은 화면 해결", ["directshow", "lavfilters", "mf"]),
+        ("글꼴 깨짐 해결", "한글·일본어 □□ 표시 해결", ["cjkfonts", "fakejapanese", "corefonts"]),
+    ]
+
+    private var customVerbs: [String] {
+        custom.split(separator: " ").map(String.init)
+    }
+
+    private var totalSelectedCount: Int {
+        picked.count + customVerbs.count
+    }
+
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("필요한 경우에만 설치").font(.headline)
+                    Spacer()
+                    if winetricksBin == nil {
+                        Text("winetricks 미설치 (brew install winetricks)")
+                            .font(.caption).foregroundStyle(.orange)
+                    } else {
+                        Text("설치 시 자동 스냅샷 저장").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Text("대부분의 프로그램은 패치 없이 바로 실행됩니다. 실행 오류, 컷신 검은 화면, 소리 누락, 글자 깨짐(□□)이 발생할 때 아래 추천 세트를 고르거나 필요한 항목만 체크한 뒤 하단 [선택 항목 설치]를 누르십시오.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    ForEach(presets, id: \.title) { preset in
+                        let remaining = preset.verbs.filter { !pc.installed.contains($0) }
+                        Button {
+                            picked.formUnion(remaining.isEmpty ? preset.verbs : remaining)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(preset.title)
+                                Text(remaining.isEmpty ? "설치됨" : "+\(remaining.count)")
+                                    .font(.caption2)
+                                    .foregroundStyle(remaining.isEmpty ? .green : .secondary)
+                            }
+                        }
+                        .help(preset.note)
+                        .disabled(pc.busy != nil || !pc.engineReady || winetricksBin == nil)
+                    }
+                    Spacer()
+                    if !picked.isEmpty {
+                        Button("선택 해제") { picked.removeAll() }.controlSize(.small)
+                    }
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .background(Color(nsColor: .controlBackgroundColor))
+            Divider()
             List {
                 ForEach(verbGroups, id: \.0) { g in
                     Section(g.0) {
@@ -1166,15 +1244,19 @@ struct CompatTab: View {
                     }
                 }
             }
-            HStack {
-                Button("스팀 게임 세트") { picked.formUnion(["vcrun2022", "d3dx9", "d3dcompiler_47", "xact", "cjkfonts"]) }
-                Button("야겜·코덱 세트") { picked.formUnion(["vcrun2022", "d3dx9", "directshow", "lavfilters", "mf", "cjkfonts"]) }
+            Divider()
+            HStack(spacing: 10) {
+                Text(totalSelectedCount > 0 ? "선택됨: \(totalSelectedCount)개" : "설치할 항목을 선택하십시오.")
+                    .font(.caption).foregroundStyle(totalSelectedCount > 0 ? .primary : .secondary)
                 TextField("winetricks 항목 직접 입력 (예: vcrun2013)", text: $custom)
-                Button("설치") {
-                    pc.installVerbs(Array(picked).sorted() + custom.split(separator: " ").map(String.init))
+                    .textFieldStyle(.roundedBorder)
+                Button(totalSelectedCount > 0 ? "선택 항목 설치 (\(totalSelectedCount))" : "선택 항목 설치") {
+                    pc.installVerbs(Array(picked).sorted() + customVerbs)
                     picked = []; custom = ""
-                }.buttonStyle(.borderedProminent).disabled(pc.busy != nil || (picked.isEmpty && custom.isEmpty))
-            }.padding()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(pc.busy != nil || !pc.engineReady || winetricksBin == nil || totalSelectedCount == 0)
+            }.padding(.horizontal, 16).padding(.vertical, 10)
         }
     }
 }
@@ -1186,35 +1268,52 @@ struct SnapTab: View {
     enum Ask: Identifiable { case restore(String), delete(String); var id: String { "\(self)" } }
     @State var ask: Ask? = nil
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("가상 머신처럼 지금 상태를 저장하고 언제든 되돌려요. 디스크를 거의 안 써요(APFS 복제). 만들 때 이 컴퓨터가 꺼져요.")
-                .foregroundStyle(.secondary).font(.callout)
-            HStack {
-                TextField("이름 (예: 게임 설치 전)", text: $name)
-                Button("스냅샷 만들기") { pc.takeSnapshot(name); name = "" }.disabled(pc.busy != nil)
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("시스템 상태 저장 및 복구").font(.headline)
+                Text("대규모 게임·패치 설치 전에 현재 상태를 저장해 두면 문제 발생 시 즉시 이전 상태로 복구할 수 있습니다. APFS 복제 방식으로 추가 용량을 거의 차지하지 않으며, 생성·복구 시 실행 중인 Windows 프로그램은 종료됩니다.")
+                    .foregroundStyle(.secondary).font(.caption)
             }
-            List(pc.snapshots, id: \.self) { s in
-                HStack {
-                    Image(systemName: "camera.macro")
-                    Text(s)
-                    Spacer()
-                    Button("되돌리기") { if ask == nil { ask = .restore(s) } }.disabled(pc.busy != nil || ask != nil)
-                    Button(role: .destructive) { if ask == nil { ask = .delete(s) } } label: { Image(systemName: "trash") }
-                        .disabled(pc.busy != nil || ask != nil)
+            HStack {
+                TextField("스냅샷 이름 (선택, 예: 게임 설치 전)", text: $name)
+                    .textFieldStyle(.roundedBorder)
+                Button("스냅샷 생성") { pc.takeSnapshot(name); name = "" }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(pc.busy != nil || !pc.engineReady || pc.pcs.isEmpty)
+            }
+            if pc.snapshots.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "camera.macro").font(.system(size: 28)).foregroundStyle(.secondary)
+                    Text("저장된 스냅샷이 없습니다.").font(.callout).foregroundStyle(.secondary)
+                    Text("위 입력란에 이름을 적거나 비워 둔 채 [스냅샷 생성]을 누르면 현재 시점이 기록됩니다.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+            } else {
+                List(pc.snapshots, id: \.self) { s in
+                    HStack {
+                        Image(systemName: "camera.macro")
+                        Text(s)
+                        Spacer()
+                        Button("복구") { if ask == nil { ask = .restore(s) } }.disabled(pc.busy != nil || ask != nil)
+                        Button(role: .destructive) { if ask == nil { ask = .delete(s) } } label: { Image(systemName: "trash") }
+                            .disabled(pc.busy != nil || ask != nil)
+                    }
                 }
             }
         }
         .padding()
         .alert(askTitle, isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), presenting: ask) { a in
             switch a {
-            case .restore(let s): Button("되돌리기", role: .destructive) { pc.restoreSnapshot(s) }
-            case .delete(let s): Button("지우기", role: .destructive) { pc.deleteSnapshot(s) }
+            case .restore(let s): Button("복구", role: .destructive) { pc.restoreSnapshot(s) }
+            case .delete(let s): Button("삭제", role: .destructive) { pc.deleteSnapshot(s) }
             }
             Button("취소", role: .cancel) {}.keyboardShortcut(.defaultAction) // Return must never delete
         } message: { a in
             switch a {
-            case .restore(let s): Text("\(s)\n이 컴퓨터를 끄고, 지금 상태는 지워져요. 지금 상태를 남기려면 먼저 스냅샷을 만드세요.")
-            case .delete(let s): Text("\(s)\n휴지통으로 옮겨요.")
+            case .restore(let s): Text("\(s)\n현재 Windows PC를 종료하고 선택한 스냅샷 상태로 덮어씁니다. 현재 상태를 보존하려면 먼저 새 스냅샷을 생성하십시오.")
+            case .delete(let s): Text("\(s)\n선택한 스냅샷을 휴지통으로 이동합니다.")
             }
         }
     }
@@ -1222,8 +1321,8 @@ struct SnapTab: View {
 
 extension SnapTab {
     var askTitle: String {
-        if case .restore = ask { return "이 스냅샷으로 되돌릴까요?" }
-        return "이 스냅샷을 지울까요?"
+        if case .restore = ask { return "스냅샷 복구 확인" }
+        return "스냅샷 삭제 확인"
     }
 }
 
@@ -1274,18 +1373,18 @@ struct ResourceTab: View {
                     Button { pc.refreshRunning(); pc.refreshStorage() } label: { Image(systemName: "arrow.clockwise") }
                         .help("자원 새로고침").disabled(pc.busy != nil)
                 }
-                Text("실행 중인 윈도우 프로그램이 없을 때 지정 시간이 지나면 백그라운드 엔진을 자동으로 꺼 메모리와 배터리를 아껴요.")
+                Text("실행 중인 Windows 프로그램이 없는 상태가 지정 시간 이상 지속되면 백그라운드 엔진을 자동 종료해 메모리와 배터리를 절약합니다.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("디스크·캐시 정리") {
                 HStack {
-                    Text("맥 실제 여유 공간")
+                    Text("macOS 여유 공간")
                     Spacer()
                     Text(String(format: "%.1f GB", pc.freeGB))
                         .foregroundStyle(pc.freeGB < 15 ? .orange : .secondary)
                 }
                 HStack {
-                    Text("이 컴퓨터 (C 드라이브 · 스냅샷 \(pc.storage.snapshotCount)개)")
+                    Text("현재 PC 사용량 (C 드라이브 · 스냅샷 \(pc.storage.snapshotCount)개)")
                     Spacer()
                     Text(pc.storageLoading ? "계산 중…" : Resources.formatBytes(pc.storage.pcBytes))
                         .foregroundStyle(.secondary)
@@ -1293,7 +1392,7 @@ struct ResourceTab: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("셰이더·영상 캐시")
-                        Text("DXMT·DXVK 셰이더와 GStreamer 레지스트리 (비워도 자동 재생성)").font(.caption).foregroundStyle(.secondary)
+                        Text("DXMT·DXVK 셰이더 및 GStreamer 레지스트리 (정리해도 다음 실행 시 자동 재생성)").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Text(Resources.formatBytes(pc.storage.cacheBytes)).foregroundStyle(.secondary)
@@ -1303,7 +1402,7 @@ struct ResourceTab: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("임시 설치 파일")
-                        Text("C:\\windows\\temp (winetricks 캐시 등)와 C:\\설치 파일").font(.caption).foregroundStyle(.secondary)
+                        Text("C:\\windows\\temp (winetricks 캐시 포함) 및 C:\\설치 파일").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Text(Resources.formatBytes(pc.storage.tempBytes)).foregroundStyle(.secondary)
@@ -1313,7 +1412,7 @@ struct ResourceTab: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("실행 기록 (로그)")
-                        Text("오류 진단에 쓴 과거 .log 파일").font(.caption).foregroundStyle(.secondary)
+                        Text("오류 진단에 사용된 과거 .log 파일").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Text(Resources.formatBytes(pc.storage.logBytes)).foregroundStyle(.secondary)
@@ -1338,11 +1437,11 @@ struct Root: View {
                 Picker("컴퓨터", selection: Binding(get: { pc.current }, set: { pc.switchPC($0) })) {
                     ForEach(pc.pcs, id: \.self) { Text($0).tag($0) }
                 }.frame(maxWidth: 260).disabled(pc.busy != nil)
-                Button { newName = ""; asking = .create } label: { Label("새 컴퓨터", systemImage: "plus") }.disabled(pc.busy != nil)
-                Button(role: .destructive) { asking = .delete } label: { Label("다른 컴퓨터 지우기", systemImage: "trash") }
+                Button { newName = ""; asking = .create } label: { Label("새 컴퓨터", systemImage: "plus") }.disabled(pc.busy != nil || !pc.engineReady)
+                Button(role: .destructive) { asking = .delete } label: { Label("다른 컴퓨터 삭제", systemImage: "trash") }
                     .disabled(pc.busy != nil || pc.pcs.count < 2)
                 Spacer()
-                Text("컴퓨터마다 윈도우·프로그램·설정·스냅샷이 따로예요").font(.caption).foregroundStyle(.secondary)
+                Text("각 Windows PC는 독립된 드라이브·설정·스냅샷을 사용합니다.").font(.caption).foregroundStyle(.secondary)
             }.padding(.horizontal).padding(.top, 10)
             TabView {
                 DesktopTab().tabItem { Text("프로그램") }
@@ -1370,8 +1469,8 @@ struct Root: View {
             }
         }
         .onAppear {
-            if !pc.engineReady { pc.say("Liquor 엔진이 아직 없어요 — 'Liquor 엔진 자동 다운로드·설치' 버튼을 눌러 시작하세요.") }
-            else if !FileManager.default.fileExists(atPath: "\(bottle)/drive_c") { pc.say("첫 Windows PC를 만들어 시작하세요.") }
+            if !pc.engineReady { pc.say("Liquor 엔진 미설치 — [Liquor 엔진 자동 다운로드·설치]를 눌러 시작하십시오.") }
+            else if !FileManager.default.fileExists(atPath: "\(bottle)/drive_c") { pc.say("생성된 Windows PC가 없습니다. [첫 Windows PC 생성]을 눌러 시작하십시오.") }
         }
     }
 }
@@ -1390,12 +1489,12 @@ struct NewPCSheet: View {
     let create: (String) -> Void, cancel: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("새 컴퓨터").font(.headline)
-            Text("새 윈도우를 따로 설치해요(1~2분). 다른 컴퓨터의 프로그램·설정과 섞이지 않아요.\n한글이 □로 보이면 호환성 패치에서 '한중일 글꼴'을 설치하세요.")
+            Text("새 컴퓨터 생성").font(.headline)
+            Text("독립된 Windows 환경을 새로 생성합니다(약 1~2분 소요). 기존 컴퓨터의 프로그램·설정과 분리되어 관리됩니다.")
                 .font(.callout).foregroundStyle(.secondary)
             TextField("이름 (예: 게임용)", text: $name)
             HStack { Spacer(); Button("취소", action: cancel).keyboardShortcut(.cancelAction)
-                Button("만들기") { create(name) }.keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }
+                Button("생성") { create(name) }.keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }
         }.padding(20).frame(width: 420)
     }
 }
@@ -1406,12 +1505,12 @@ struct DeletePCSheet: View {
     @State var pick = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("컴퓨터 지우기").font(.headline)
-            Text("고른 컴퓨터와 그 스냅샷을 휴지통으로 옮겨요. 휴지통에서 꺼내면 되살릴 수 있어요. 지금 쓰는 컴퓨터는 지울 수 없어요.")
+            Text("컴퓨터 삭제").font(.headline)
+            Text("선택한 컴퓨터와 연결된 스냅샷을 휴지통으로 이동합니다. 현재 선택된 컴퓨터는 삭제할 수 없습니다.")
                 .font(.callout).foregroundStyle(.secondary)
-            Picker("지울 컴퓨터", selection: $pick) { Text("고르세요").tag(""); ForEach(names, id: \.self) { Text($0).tag($0) } }
+            Picker("삭제 대상", selection: $pick) { Text("선택").tag(""); ForEach(names, id: \.self) { Text($0).tag($0) } }
             HStack { Spacer(); Button("취소", action: cancel).keyboardShortcut(.defaultAction)   // Return must never delete
-                Button("휴지통으로", role: .destructive) { delete(pick) }.disabled(pick.isEmpty) }
+                Button("휴지통으로 이동", role: .destructive) { delete(pick) }.disabled(pick.isEmpty) }
         }.padding(20).frame(width: 420)
     }
 }
