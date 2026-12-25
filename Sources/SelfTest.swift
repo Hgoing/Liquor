@@ -497,16 +497,28 @@ func selfTest() -> Never {
           && PEInspector.detectAntiCheat(exePath: dx9Exe) == .clear,
           "preflight: 게임 폴더 안티치트 사전 점검(EAC 오프라인 · PUBG 커널 불가 · 일반 정상)")
 
-    // Winetricks native VC++ detection & 0x666 (exit status 102) newer-version handling
+    // Winetricks native VC++/MFC/PhysX/Fonts/Windows version detection & 0x666 (exit status 102) newer-version handling
     let wtDir = "\(t)/wtpc"
-    try! fm.createDirectory(atPath: wtDir, withIntermediateDirectories: true)
-    try! "d3dx9\n".write(toFile: "\(wtDir)/winetricks.log", atomically: true, encoding: .utf8)
-    try! "\"InstallSource\"=\"C:\\\\ProgramData\\\\Package Cache\\\\{CE16724D}v14.52.37025\\\\packages\\\\vcRuntimeMinimum_amd64\\\\\"\n\"DisplayVersion\"=\"12.0.21005\"\n"
-        .write(toFile: "\(wtDir)/system.reg", atomically: true, encoding: .utf8)
+    try! fm.createDirectory(atPath: "\(wtDir)/drive_c/windows/system32", withIntermediateDirectories: true)
+    try! fm.createDirectory(atPath: "\(wtDir)/drive_c/windows/Fonts", withIntermediateDirectories: true)
+    fm.createFile(atPath: "\(wtDir)/drive_c/windows/system32/mfc140.dll", contents: Data())
+    fm.createFile(atPath: "\(wtDir)/drive_c/windows/Fonts/arial.ttf", contents: Data())
+    try! "d3dx9\nwin10\n".write(toFile: "\(wtDir)/winetricks.log", atomically: true, encoding: .utf8)
+    try! """
+    [Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion] 1
+    "CurrentBuildNumber"="22000"
+    "InstallSource"="C:\\\\ProgramData\\\\Package Cache\\\\{CE16724D}v14.52.37025\\\\packages\\\\vcRuntimeMinimum_amd64\\\\"
+    "DisplayVersion"="12.0.21005"
+    "DisplayName"="NVIDIA PhysX System Software"
+    """.write(toFile: "\(wtDir)/system.reg", atomically: true, encoding: .utf8)
+    try! "[Software\\\\Wine\\\\Fonts\\\\Replacements] 1\n\"MS Gothic\"=\"Hiragino Sans\"\n"
+        .write(toFile: "\(wtDir)/user.reg", atomically: true, encoding: .utf8)
     let det = detectInstalledVerbs(prefix: wtDir)
     check(det.contains("d3dx9") && det.contains("vcrun2022") && det.contains("vcrun2013") && !det.contains("vcrun2012")
+          && det.contains("mfc140") && det.contains("physx") && det.contains("corefonts") && det.contains("fakejapanese")
+          && det.contains("win11") && !det.contains("win10")
           && isNativeVCRuntimeInstalled("vcrun2022", prefix: wtDir) && !isNativeVCRuntimeInstalled("d3dx9", prefix: wtDir),
-          "winetricks: system.reg 네이티브 VC++(14.x/12.x) 설치 감지")
+          "winetricks: 네이티브 VC++·MFC14·PhysX·글꼴·실제 Windows 버전(win11) 감지")
     check(isWinetricksNewerVersionError("Note: command wine vc_redist.x86.exe /q returned status 102. Aborting.")
           && isWinetricksNewerVersionError("Error 0x80070666: Cannot install a product when a newer version is installed.")
           && !isWinetricksNewerVersionError("Note: command wine setup.exe returned status 1. Aborting."),

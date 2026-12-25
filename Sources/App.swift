@@ -1593,11 +1593,19 @@ struct CompatTab: View {
         picked.count + customVerbs.count
     }
 
+    private var allVerbIDs: [String] { verbGroups.flatMap { $0.1.map(\.id) } }
+    private var installedListedCount: Int { allVerbIDs.filter { pc.installed.contains($0) }.count }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("필요한 경우에만 설치").font(.headline)
+                    Text("설치·적용됨 \(installedListedCount) / \(allVerbIDs.count)")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.green)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Capsule().fill(Color.green.opacity(0.14)))
                     Spacer()
                     if winetricksBin == nil {
                         Text("winetricks 미설치 (brew install winetricks)")
@@ -1637,11 +1645,19 @@ struct CompatTab: View {
                 ForEach(verbGroups, id: \.0) { g in
                     Section(g.0) {
                         ForEach(g.1) { v in
+                            let isDone = pc.installed.contains(v.id)
+                            let isWinVer = ["win11", "win10", "win7"].contains(v.id)
                             Toggle(isOn: Binding(get: { picked.contains(v.id) },
                                                  set: { if $0 { picked.insert(v.id) } else { picked.remove(v.id) } })) {
-                                HStack {
+                                HStack(spacing: 6) {
                                     Text(v.title)
-                                    if pc.installed.contains(v.id) { Text("설치됨").font(.caption).foregroundStyle(.green) }
+                                    if isDone {
+                                        Label(isWinVer ? "현재 적용됨" : "설치됨", systemImage: "checkmark.circle.fill")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.green)
+                                            .padding(.horizontal, 6).padding(.vertical, 2)
+                                            .background(Capsule().fill(Color.green.opacity(0.14)))
+                                    }
                                     Spacer()
                                     Text(v.note).font(.caption).foregroundStyle(.secondary)
                                 }

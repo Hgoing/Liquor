@@ -412,25 +412,93 @@ func mergedOverrides(user: String?) -> String {
     return (mine + (ours.isEmpty ? [] : [ours.joined(separator: ",") + "=n,b"])).joined(separator: ";")
 }
 
-/// Detects installed winetricks verbs from both `winetricks.log` and native Microsoft MSI entries in `system.reg`
-/// (e.g., VC++ 2015–2022 installed directly by Steam or game installers).
+/// Detects installed winetricks verbs from `winetricks.log`, native MSI/version entries in `system.reg`,
+/// DLL overrides/font mappings in `user.reg`, and non-builtin native files on `drive_c`.
 func detectInstalledVerbs(prefix: String = bottle) -> Set<String> {
+    let fm = FileManager.default
     let wl = (try? String(contentsOfFile: "\(prefix)/winetricks.log", encoding: .utf8)) ?? ""
     var set = Set(wl.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
-    let sysReg = ((try? String(contentsOfFile: "\(prefix)/system.reg", encoding: .utf8)) ?? "").lowercased()
+
+    let sysRegRaw = (try? String(contentsOfFile: "\(prefix)/system.reg", encoding: .utf8)) ?? ""
+    let sysReg = sysRegRaw.lowercased()
+    let userRegRaw = (try? String(contentsOfFile: "\(prefix)/user.reg", encoding: .utf8)) ?? ""
+    let userReg = userRegRaw.lowercased()
+
+    // 1. Visual C++ & MFC runtimes (installed via Steam/games or winetricks)
     if !sysReg.isEmpty {
-        if sysReg.contains("vcruntimeminimum") && (sysReg.contains("}v14.") || sysReg.contains("displayversion\"=\"14.")) {
+        if (sysReg.contains("vcruntimeminimum") && (sysReg.contains("}v14.") || sysReg.contains("displayversion\"=\"14.")))
+            || sysReg.contains("microsoft visual c++ 2022") || sysReg.contains("microsoft visual c++ v14") {
             set.insert("vcrun2022")
         }
-        if sysReg.contains("vcruntimeminimum") && (sysReg.contains("}v12.") || sysReg.contains("displayversion\"=\"12.")) {
+        if (sysReg.contains("vcruntimeminimum") && (sysReg.contains("}v12.") || sysReg.contains("displayversion\"=\"12.")))
+            || sysReg.contains("microsoft visual c++ 2013") {
             set.insert("vcrun2013")
         }
-        if sysReg.contains("vcruntimeminimum") && (sysReg.contains("}v11.") || sysReg.contains("displayversion\"=\"11.")) {
+        if (sysReg.contains("vcruntimeminimum") && (sysReg.contains("}v11.") || sysReg.contains("displayversion\"=\"11.")))
+            || sysReg.contains("microsoft visual c++ 2012") {
             set.insert("vcrun2012")
         }
         if sysReg.contains("microsoft visual c++ 2010") { set.insert("vcrun2010") }
         if sysReg.contains("microsoft visual c++ 2008") { set.insert("vcrun2008") }
+        if sysReg.contains("nvidia physx") { set.insert("physx") }
+        if sysReg.contains("lav filters") { set.insert("lavfilters") }
+        if sysReg.contains("microsoft .net framework 4.8")
+            || regValue(sysRegRaw, key: "Software\\Microsoft\\NET Framework Setup\\NDP\\v4\\Full", name: "Version")?.hasPrefix("4.8") == true {
+            set.insert("dotnet48")
+        }
     }
+
+    // 2. Non-builtin native files on drive_c (Wine 10 does not ship these as builtins)
+    if fm.fileExists(atPath: "\(prefix)/drive_c/windows/system32/mfc140.dll")
+        || fm.fileExists(atPath: "\(prefix)/drive_c/windows/syswow64/mfc140.dll") {
+        set.insert("mfc140")
+    }
+    if fm.fileExists(atPath: "\(prefix)/drive_c/Program Files (x86)/NVIDIA Corporation/PhysX")
+        || fm.fileExists(atPath: "\(prefix)/drive_c/Program Files/NVIDIA Corporation/PhysX") {
+        set.insert("physx")
+    }
+    if fm.fileExists(atPath: "\(prefix)/drive_c/Program Files (x86)/LAV Filters")
+        || fm.fileExists(atPath: "\(prefix)/drive_c/Program Files/LAV Filters") {
+        set.insert("lavfilters")
+    }
+    if fm.fileExists(atPath: "\(prefix)/drive_c/windows/Fonts/sourcehansans.ttc") { set.insert("cjkfonts") }
+    if fm.fileExists(atPath: "\(prefix)/drive_c/windows/Fonts/arial.ttf")
+        || fm.fileExists(atPath: "\(prefix)/drive_c/windows/Fonts/times.ttf") {
+        set.insert("corefonts")
+    }
+
+    // 3. Winetricks native DLL overrides & CJK font replacements in user.reg
+    if !userReg.isEmpty {
+        if userReg.contains("\"*d3dx9_43\"=\"native") { set.insert("d3dx9") }
+        if userReg.contains("\"*d3dcompiler_47\"=\"native") { set.insert("d3dcompiler_47") }
+        if userReg.contains("\"*xactengine2_0\"=\"native") || userReg.contains("\"*xaudio2_7\"=\"native") { set.insert("xact") }
+        if userReg.contains("\"*quartz\"=\"native") { set.insert("directshow") }
+        if userReg.contains("\"*mfplat\"=\"native") { set.insert("mf") }
+        if regValue(userRegRaw, key: "Software\\Wine\\Fonts\\Replacements", name: "MS Gothic") != nil {
+            set.insert("fakejapanese")
+        }
+    }
+
+    // 4. Active Windows version (reflects current bottle state, replacing stale win11/win10/win7 entries)
+    var activeWinVer: String? = nil
+    if let v = regValue(userRegRaw, key: "Software\\Wine", name: "Version")?.lowercased(),
+       ["win11", "win10", "win7"].contains(v) {
+        activeWinVer = v
+    } else if !sysRegRaw.isEmpty {
+        let cvKey = "Software\\Microsoft\\Windows NT\\CurrentVersion"
+        let build = Int(regValue(sysRegRaw, key: cvKey, name: "CurrentBuildNumber")
+                        ?? regValue(sysRegRaw, key: cvKey, name: "CurrentBuild") ?? "") ?? 0
+        let major = regValue(sysRegRaw, key: cvKey, name: "CurrentMajorVersionNumber")?.lowercased()
+        let curVer = regValue(sysRegRaw, key: cvKey, name: "CurrentVersion")
+        if build >= 22000 { activeWinVer = "win11" }
+        else if build >= 10240 || major == "dword:0000000a" { activeWinVer = "win10" }
+        else if build == 7601 || curVer == "6.1" { activeWinVer = "win7" }
+    }
+    if let activeWinVer {
+        set.subtract(["win11", "win10", "win7"])
+        set.insert(activeWinVer)
+    }
+
     return set
 }
 
