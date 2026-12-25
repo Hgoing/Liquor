@@ -30,7 +30,9 @@ fi
 [ -f Resources/liquor.msstyles ] && cp Resources/liquor.msstyles "$APP/Contents/Resources/liquor.msstyles"
 [ -f AppIcon.icns ] && cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
-if [ -n "${SIGN_IDENTITY:-}" ]; then
+if [ "${SIGN_IDENTITY:-}" = "-" ]; then
+  codesign --force --deep --sign - "$APP" >/dev/null 2>&1
+elif [ -n "${SIGN_IDENTITY:-}" ]; then
   codesign --force --deep --timestamp --options runtime --sign "$SIGN_IDENTITY" "$APP"
   if [ -n "${NOTARY_PROFILE:-}" ]; then
     NOTARY_ZIP="/tmp/liquor-notarize-$$.zip"
@@ -39,7 +41,9 @@ if [ -n "${SIGN_IDENTITY:-}" ]; then
     xcrun stapler staple "$APP"
     rm -f "$NOTARY_ZIP"
   fi
+elif security find-identity -p codesigning 2>/dev/null | grep -q '"Liquor Local Dev"'; then
+  codesign --force --deep --sign "Liquor Local Dev" "$APP" >/dev/null 2>&1
 else
-  codesign -s - --force "$APP" >/dev/null 2>&1
+  codesign --force --deep --sign - "$APP" >/dev/null 2>&1
 fi
 echo "built $APP"
