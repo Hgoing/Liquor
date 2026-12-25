@@ -8,7 +8,8 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: macos-latest
+    # Avoid GitHub macOS arm64 queue saturation while still cross-compiling & verifying the arm64 .app bundle
+    runs-on: macos-15-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -22,10 +23,15 @@ jobs:
           echo "CLEAN: 0 Apple GPTK binaries"
 
       - name: Build Liquor.app (arm64)
-        run: OUT_APP="$RUNNER_TEMP/Liquor.app" ./build.sh
+        run: OUT_APP="$RUNNER_TEMP/Liquor.app" SIGN_IDENTITY="-" ./build.sh
 
-      - name: Verify code signature
-        run: codesign --verify --strict "$RUNNER_TEMP/Liquor.app"
+      - name: Verify arm64 binary & code signature
+        run: |
+          file "$RUNNER_TEMP/Liquor.app/Contents/MacOS/Liquor" | grep -q "arm64"
+          codesign --verify --strict "$RUNNER_TEMP/Liquor.app"
+
+      - name: Build host selftest binary (x86_64)
+        run: swiftc -swift-version 5 -parse-as-library -target x86_64-apple-macos14 Sources/*.swift -o "$RUNNER_TEMP/Liquor-selftest"
 
       - name: Run built-in selftest suite (English)
         env:
@@ -33,7 +39,7 @@ jobs:
           LIQUOR_SUPPORT_DIR: ${{ runner.temp }}/selftest-en
           LIQUOR_BOTTLE_DIR: ${{ runner.temp }}/selftest-en/PCs/Main
         run: |
-          "$RUNNER_TEMP/Liquor.app/Contents/MacOS/Liquor" --selftest
+          "$RUNNER_TEMP/Liquor-selftest" --selftest
 
       - name: Run built-in selftest suite (Korean)
         env:
@@ -41,4 +47,4 @@ jobs:
           LIQUOR_SUPPORT_DIR: ${{ runner.temp }}/selftest-ko
           LIQUOR_BOTTLE_DIR: ${{ runner.temp }}/selftest-ko/PCs/Main
         run: |
-          "$RUNNER_TEMP/Liquor.app/Contents/MacOS/Liquor" --selftest
+          "$RUNNER_TEMP/Liquor-selftest" --selftest
