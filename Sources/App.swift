@@ -1092,17 +1092,18 @@ struct Root: View {
             )
             .navigationSplitViewColumnWidth(min: 196, ideal: 216, max: 256)
         } detail: {
-            detailContent
-                .navigationTitle(isTestMode ? "\(pc.current) — Test Mode" : pc.current)
-                .navigationSubtitle(windowSubtitle)
-                .toolbar { toolbarItems }
-                .inspector(isPresented: $inspectorOpen) {
-                    inspectorContent
-                        .inspectorColumnWidth(min: 264, ideal: 292, max: 336)
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    StatusFooterAndDrawer(logOpen: $logDrawerOpen)
-                }
+            VStack(spacing: 0) {
+                detailContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                StatusFooterAndDrawer(logOpen: $logDrawerOpen)
+            }
+            .navigationTitle(isTestMode ? "\(pc.current) — Test Mode" : pc.current)
+            .navigationSubtitle(windowSubtitle)
+            .toolbar { toolbarItems }
+            .inspector(isPresented: $inspectorOpen) {
+                inspectorContent
+                    .inspectorColumnWidth(min: 264, ideal: 292, max: 336)
+            }
         }
         .frame(minWidth: 920, minHeight: 600)
         .sheet(item: $asking) { a in
