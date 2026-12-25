@@ -581,6 +581,18 @@ func selfTest() -> Never {
           && readVirtualDesktop(in: "") == "off",
           "remote-play: screen_share=1 규칙 생성 및 가상 데스크톱 레지스트리 읽기/쓰기")
 
+    // Winetricks shims must re-export DYLD_FALLBACK_LIBRARY_PATH inside #!/bin/sh so macOS SIP cannot strip it
+    let shimPrefix = "\(t)/PC With Space"
+    try! writeShims(prefix: shimPrefix)
+    let wineShimBody = (try? String(contentsOfFile: "\(shimDir)/wine", encoding: .utf8)) ?? ""
+    let serverShimBody = (try? String(contentsOfFile: "\(shimDir)/wineserver", encoding: .utf8)) ?? ""
+    check(wineShimBody.contains("DYLD_FALLBACK_LIBRARY_PATH='\(runtime)/lib:/usr/lib'")
+          && wineShimBody.contains("WINEDLLPATH=")
+          && wineShimBody.contains("WINELOADER=")
+          && wineShimBody.contains("WINEPREFIX='\(shimPrefix)'")
+          && serverShimBody.contains("DYLD_FALLBACK_LIBRARY_PATH='\(runtime)/lib:/usr/lib'"),
+          "shims: macOS SIP 대비 DYLD_FALLBACK_LIBRARY_PATH·WINEDLLPATH·공백 경로 재주입")
+
     cleanup()
     print(fails == 0 ? "selftest ok" : "selftest FAILED: \(fails)")
     exit(fails == 0 ? 0 : 1)

@@ -266,12 +266,21 @@ func wine(_ args: [String], wait: Bool = false, cwd: String? = nil) {
     else { _ = try? spawn(wineExe, args, cwd: cwd) }
 }
 
+private func shQuote(_ s: String) -> String {
+    "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+}
+
 /// winetricks calls plain `wine`/`wineserver`: route them to the Liquor runtime and this PC (test mode included).
-func writeShims() throws {
+/// Re-exports DYLD_FALLBACK_LIBRARY_PATH inside the shim because macOS SIP strips DYLD_* whenever /bin/sh runs.
+func writeShims(prefix: String = bottle) throws {
     try FileManager.default.createDirectory(atPath: shimDir, withIntermediateDirectories: true)
-    let q = "'" + bottle.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    let w = "#!/bin/sh\nWINEPREFIX=\(q) exec \"\(wineExe)\" \"$@\"\n"
-    let s = "#!/bin/sh\nWINEPREFIX=\(q) exec \"\(wineserverExe)\" \"$@\"\n"
+    let pfx = shQuote(prefix)
+    let wExe = shQuote(wineExe)
+    let sExe = shQuote(wineserverExe)
+    let libPath = shQuote("\(runtime)/lib:/usr/lib")
+    let dllPath = shQuote(["x86_64-windows", "i386-windows", ""].map { "\(runtime)/lib/wine/\($0)" }.joined(separator: ":"))
+    let w = "#!/bin/sh\nWINEPREFIX=\(pfx) WINELOADER=\(wExe) WINESERVER=\(sExe) WINEDLLPATH=\(dllPath) DYLD_FALLBACK_LIBRARY_PATH=\(libPath) exec \(wExe) \"$@\"\n"
+    let s = "#!/bin/sh\nWINEPREFIX=\(pfx) DYLD_FALLBACK_LIBRARY_PATH=\(libPath) exec \(sExe) \"$@\"\n"
     for (n, body) in [("wine", w), ("wine64", w), ("wineserver", s)] {
         let p = "\(shimDir)/\(n)"
         try body.write(toFile: p, atomically: true, encoding: .utf8)

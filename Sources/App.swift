@@ -910,7 +910,7 @@ final class PC: ObservableObject {
                 let saved = try snap.take(label: tag)
                 DispatchQueue.main.async { self.say(L("Auto-snapshot saved: \(saved)", "자동 스냅샷 저장: \(saved) (문제 시 스냅샷 탭에서 복구 가능)")) }
             }
-            try writeShims()
+            try writeShims(prefix: prefix)
             try? FileManager.default.createDirectory(atPath: logDir, withIntermediateDirectories: true)
             let wtLog = "\(logDir)/winetricks.log"
             var logDump = "=== \(Date()) verbs: \(uniqueVerbs.joined(separator: " ")) ===\n"
