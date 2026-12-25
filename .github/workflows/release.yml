@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.2.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Zig (for iconx.exe cross-compilation)
+        run: brew install zig
+
+      - name: Import Apple Developer ID certificate (optional)
+        if: ${{ secrets.APPLE_CERT_P12 != '' && secrets.APPLE_SIGN_IDENTITY != '' }}
+        env:
+          APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          security create-keychain -p "temp-pass" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "temp-pass" "$KEYCHAIN"
+          echo "$APPLE_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "temp-pass" "$KEYCHAIN"
+          rm -f "$RUNNER_TEMP/cert.p12"
+
+      - name: Build Liquor.app
+        env:
+          SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+        run: OUT_APP="$RUNNER_TEMP/Liquor.app" ./build.sh
+
+      - name: Notarize Liquor.app (optional)
+        if: ${{ secrets.APPLE_SIGN_IDENTITY != '' && secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_APP_PASSWORD != '' }}
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/Liquor.app" "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple "$RUNNER_TEMP/Liquor.app"
+          rm -f "$RUNNER_TEMP/notarize.zip"
+
+      - name: Verify signature & selftest
+        run: |
+          codesign --verify --strict "$RUNNER_TEMP/Liquor.app"
+          LIQUOR_LANG=en "$RUNNER_TEMP/Liquor.app/Contents/MacOS/Liquor" --selftest
+
+      - name: Package release archive & SHA256SUMS
+        run: |
+          VER="${{ inputs.tag }}"
+          VER="${VER#v}"
+          mkdir -p "$RUNNER_TEMP/dist"
+          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/Liquor.app" "$RUNNER_TEMP/dist/Liquor-${VER}-macos-arm64.zip"
+          (cd "$RUNNER_TEMP/dist" && shasum -a 256 "Liquor-${VER}-macos-arm64.zip" > SHA256SUMS.txt)
+          cat "$RUNNER_TEMP/dist/SHA256SUMS.txt"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: liquor-release-${{ inputs.tag }}
+          path: ${{ runner.temp }}/dist/*

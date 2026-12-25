@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify zero proprietary Apple GPTK binaries in repo
+        run: |
+          if find . -iname "*D3DMetal*" -o -iname "*libd3dshared*" | grep -q .; then
+            echo "ERROR: Proprietary Apple GPTK binaries must never be committed."
+            exit 1
+          fi
+          echo "CLEAN: 0 Apple GPTK binaries"
+
+      - name: Build Liquor.app (arm64)
+        run: OUT_APP="$RUNNER_TEMP/Liquor.app" ./build.sh
+
+      - name: Verify code signature
+        run: codesign --verify --strict "$RUNNER_TEMP/Liquor.app"
+
+      - name: Run built-in selftest suite (English)
+        env:
+          LIQUOR_LANG: en
+          LIQUOR_SUPPORT_DIR: ${{ runner.temp }}/selftest-en
+          LIQUOR_BOTTLE_DIR: ${{ runner.temp }}/selftest-en/PCs/Main
+        run: "$RUNNER_TEMP/Liquor.app/Contents/MacOS/Liquor" --selftest
+
+      - name: Run built-in selftest suite (Korean)
+        env:
+          LIQUOR_LANG: ko
+          LIQUOR_SUPPORT_DIR: ${{ runner.temp }}/selftest-ko
+          LIQUOR_BOTTLE_DIR: ${{ runner.temp }}/selftest-ko/PCs/Main
+        run: "$RUNNER_TEMP/Liquor.app/Contents/MacOS/Liquor" --selftest
