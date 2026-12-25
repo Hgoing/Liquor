@@ -33,16 +33,22 @@ Liquor treats each Wine prefix as an isolated **Windows PC** whose programs run 
 
 ## Installation
 
-### Option 1: Prebuilt App (Recommended)
-1. Download `Liquor-1.2.0-macos-arm64.zip` from the [Latest Release](https://github.com/Hgoing/Liquor/releases/latest).
+### Option 1: Homebrew Cask (Recommended)
+```sh
+brew tap Hgoing/liquor https://github.com/Hgoing/Liquor
+brew install --cask --no-quarantine Hgoing/liquor/liquor
+```
+
+### Option 2: Prebuilt App (Direct Download)
+1. Download `Liquor-1.3.0-macos-arm64.zip` from the [Latest Release](https://github.com/Hgoing/Liquor/releases/latest).
 2. Unzip and move `Liquor.app` to `/Applications` (or `~/Applications`).
 3. If macOS Gatekeeper warns on an ad-hoc signed open-source build:
    ```sh
    xattr -cr /Applications/Liquor.app
    ```
-4. Open **Liquor** and click **Download & Install Liquor Engine** to fetch the open-source engine automatically.
+4. Open **Liquor** and click **Download & Install Liquor Engine** to fetch the open-source engine automatically. Future app updates install in one click right inside Liquor (SHA-256 & code-signature verified).
 
-### Option 2: Build from Source
+### Option 3: Build from Source
 Requirements: Apple Silicon Mac, macOS 14+, Xcode Command Line Tools (`swiftc`), and optionally [`zig`](https://ziglang.org) (to cross-compile `tools/iconx.c` for Windows `.exe`/`.lnk` icon extraction).
 
 ```sh

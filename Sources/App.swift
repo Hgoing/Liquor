@@ -161,6 +161,26 @@ final class PC: ObservableObject {
         }
     }
 
+    func installAppUpdate(_ update: AppUpdate) {
+        guard EngineManager.canSelfUpdate(), update.zipURL != nil else {
+            if let url = URL(string: update.releaseURL) { NSWorkspace.shared.open(url) }
+            return
+        }
+        job(L("Update Liquor to v\(update.latestVersion)", "Liquor v\(update.latestVersion) 업데이트")) {
+            let staged = try EngineManager.downloadAndStageAppUpdate(update) { msg in
+                DispatchQueue.main.async {
+                    if self.busy != nil { self.busy = msg }
+                    self.say(msg)
+                }
+            }
+            try EngineManager.launchSwapAndRestart(stagedApp: staged)
+            DispatchQueue.main.async {
+                self.say(L("Restarting into Liquor v\(update.latestVersion)...", "Liquor v\(update.latestVersion)(으)로 재시작합니다..."))
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NSApp.terminate(nil) }
+            }
+        }
+    }
+
     func say(_ s: String) { if isTestMode { FileHandle.standardError.write((s + "\n").data(using: .utf8)!) }; log.append(s); if log.count > 400 { log.removeFirst(log.count - 400) } }
 
     func reload() {
@@ -1908,6 +1928,7 @@ struct Root: View {
     @EnvironmentObject var pc: PC
     @State var newName = ""
     @State var asking: Ask? = nil
+    @State var confirmUpdate = false
     enum Ask: Identifiable { case create, delete; var id: Self { self } }
     var body: some View {
         VStack(spacing: 0) {
@@ -1919,10 +1940,13 @@ struct Root: View {
                 Button(role: .destructive) { asking = .delete } label: { Label(L("Delete PC", "다른 컴퓨터 삭제"), systemImage: "trash") }
                     .disabled(pc.busy != nil || pc.pcs.count < 2)
                 Spacer()
-                if let upd = pc.availableAppUpdate, let url = URL(string: upd.releaseURL) {
-                    Button { NSWorkspace.shared.open(url) } label: {
+                if let upd = pc.availableAppUpdate {
+                    Button {
+                        if EngineManager.canSelfUpdate() && upd.zipURL != nil { confirmUpdate = true }
+                        else if let url = URL(string: upd.releaseURL) { NSWorkspace.shared.open(url) }
+                    } label: {
                         Label(L("Update v\(upd.latestVersion)", "v\(upd.latestVersion) 업데이트"), systemImage: "arrow.up.circle.fill")
-                    }.controlSize(.small).buttonStyle(.borderedProminent)
+                    }.controlSize(.small).buttonStyle(.borderedProminent).disabled(pc.busy != nil)
                 }
                 Menu {
                     Button(L("System Default", "시스템 기본")) { pc.language = .system }
@@ -1981,6 +2005,18 @@ struct Root: View {
             case .create: NewPCSheet(name: $newName) { pc.createPC($0); asking = nil } cancel: { asking = nil }
             case .delete: DeletePCSheet(names: pc.pcs.filter { $0 != pc.current }) { pc.deletePC($0); asking = nil } cancel: { asking = nil }
             }
+        }
+        .alert(L("Update to Liquor v\(pc.availableAppUpdate?.latestVersion ?? "")?", "Liquor v\(pc.availableAppUpdate?.latestVersion ?? "") 업데이트"), isPresented: $confirmUpdate) {
+            Button(L("Update & Restart", "업데이트 후 재시작")) {
+                if let upd = pc.availableAppUpdate { pc.installAppUpdate(upd) }
+            }
+            Button(L("Open Release Notes", "릴리스 노트 보기")) {
+                if let s = pc.availableAppUpdate?.releaseURL, let url = URL(string: s) { NSWorkspace.shared.open(url) }
+            }
+            Button(L("Cancel", "취소"), role: .cancel) {}
+        } message: {
+            Text(L("Downloads the official GitHub Release, verifies SHA-256 and code signature, replaces Liquor.app (previous version moved to Trash), and restarts automatically.",
+                   "GitHub Releases에서 공식 파일을 내려받아 SHA-256·서명을 검증한 뒤 Liquor.app을 교체하고 자동으로 재시작합니다(기존 앱은 휴지통으로 이동)."))
         }
         .onAppear {
             if !pc.engineReady { pc.say(L("Liquor Engine not installed — click [Download & Install Liquor Engine] to begin.", "Liquor 엔진 미설치 — [Liquor 엔진 자동 다운로드·설치]를 눌러 시작하십시오.")) }

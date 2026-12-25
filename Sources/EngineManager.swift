@@ -6,6 +6,9 @@ import CryptoKit
 struct AppUpdate: Equatable {
     let latestVersion: String
     let releaseURL: String
+    let zipURL: String?
+    let zipName: String?
+    let sumsURL: String?
 }
 
 enum EngineManager {
@@ -20,7 +23,7 @@ enum EngineManager {
     static let latestReleaseAPI = "https://api.github.com/repos/Hgoing/Liquor/releases/latest"
 
     static var currentAppVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.2.0"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.3.0"
     }
 
     static func isEngineInstalled(at dir: String = runtime) -> Bool {
@@ -52,18 +55,136 @@ enum EngineManager {
         return isVersion(engineVersion, newerThan: cur)
     }
 
-    /// Checks GitHub Releases API for a newer Liquor app release (non-fatal when offline).
-    static func checkLatestAppRelease(currentVersion: String = currentAppVersion) -> AppUpdate? {
-        let res = sh("/usr/bin/curl", ["-fsSL", "--connect-timeout", "5", "--max-time", "8",
-                                       "-H", "Accept: application/vnd.github+json", latestReleaseAPI], timeout: 10)
-        guard res.ok,
-              let data = res.out.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+    /// Parses a GitHub Releases API JSON payload into an `AppUpdate` if newer than `currentVersion`.
+    static func parseReleaseJSON(_ data: Data, currentVersion: String) -> AppUpdate? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tag = json["tag_name"] as? String,
               let htmlURL = json["html_url"] as? String else { return nil }
         let clean = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
         guard isVersion(clean, newerThan: currentVersion) else { return nil }
-        return AppUpdate(latestVersion: clean, releaseURL: htmlURL)
+        let assets = json["assets"] as? [[String: Any]] ?? []
+        var zipURL: String? = nil, zipName: String? = nil, sumsURL: String? = nil
+        for a in assets {
+            guard let name = a["name"] as? String, let url = a["browser_download_url"] as? String else { continue }
+            if name.hasPrefix("Liquor-") && name.hasSuffix("-macos-arm64.zip") {
+                zipURL = url; zipName = name
+            } else if name == "SHA256SUMS.txt" {
+                sumsURL = url
+            }
+        }
+        return AppUpdate(latestVersion: clean, releaseURL: htmlURL, zipURL: zipURL, zipName: zipName, sumsURL: sumsURL)
+    }
+
+    /// Parses a `shasum -a 256` file and returns the 64-char hex digest for `filename`.
+    static func parseSHA256Sums(_ text: String, filename: String) -> String? {
+        for raw in text.components(separatedBy: .newlines) {
+            let parts = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                .split(maxSplits: 1, whereSeparator: { $0 == " " || $0 == "\t" })
+            guard parts.count == 2 else { continue }
+            let hash = String(parts[0]).lowercased()
+            let file = String(parts[1]).trimmingCharacters(in: CharacterSet(charactersIn: " *"))
+            if hash.count == 64 && file == filename { return hash }
+        }
+        return nil
+    }
+
+    /// Checks GitHub Releases API for a newer Liquor app release (non-fatal when offline).
+    static func checkLatestAppRelease(currentVersion: String = currentAppVersion) -> AppUpdate? {
+        let res = sh("/usr/bin/curl", ["-fsSL", "--connect-timeout", "5", "--max-time", "8",
+                                       "-H", "Accept: application/vnd.github+json", latestReleaseAPI], timeout: 10)
+        guard res.ok, let data = res.out.data(using: .utf8) else { return nil }
+        return parseReleaseJSON(data, currentVersion: currentVersion)
+    }
+
+    /// True when the running bundle is a writable `.app` that can be safely replaced in place.
+    static func canSelfUpdate(appPath: String = Bundle.main.bundlePath) -> Bool {
+        guard appPath.hasSuffix(".app") else { return false }
+        let parent = (appPath as NSString).deletingLastPathComponent
+        return FileManager.default.fileExists(atPath: appPath) && FileManager.default.isWritableFile(atPath: parent)
+    }
+
+    /// Downloads, SHA-256-verifies, extracts, and codesign-verifies the updated `Liquor.app` in staging.
+    static func downloadAndStageAppUpdate(_ update: AppUpdate, onStatus: @escaping (String) -> Void) throws -> String {
+        guard let zipURL = update.zipURL, let zipName = update.zipName else {
+            throw LiquorError(L("Release archive not found for v\(update.latestVersion).", "v\(update.latestVersion) 릴리스 압축 파일을 찾을 수 없습니다."))
+        }
+        let fm = FileManager.default
+        let dir = "\(support)/Downloads/app-update-\(update.latestVersion)"
+        try? fm.removeItem(atPath: dir)
+        try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let zipPath = "\(dir)/\(zipName)"
+
+        onStatus(L("Downloading Liquor v\(update.latestVersion)...", "Liquor v\(update.latestVersion) 다운로드 중..."))
+        let dl = sh("/usr/bin/curl", ["-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "300", "-o", zipPath, zipURL], timeout: 320)
+        guard dl.ok, fm.fileExists(atPath: zipPath) else {
+            throw LiquorError(L("App update download failed (curl exit \(dl.code)).", "업데이트 다운로드 실패 (curl 코드 \(dl.code))"))
+        }
+
+        if let sumsURL = update.sumsURL {
+            onStatus(L("Verifying SHA-256 checksum...", "SHA-256 무결성 검증 중..."))
+            let sr = sh("/usr/bin/curl", ["-fsSL", "--connect-timeout", "15", "--max-time", "30", sumsURL], timeout: 35)
+            guard sr.ok, let expected = parseSHA256Sums(sr.out, filename: zipName) else {
+                throw LiquorError(L("Could not verify SHA256SUMS.txt.", "SHA256SUMS.txt를 확인할 수 없습니다."))
+            }
+            let actual = try sha256(fileAt: zipPath)
+            guard actual == expected else {
+                throw LiquorError(L("Update checksum mismatch (SHA-256).", "업데이트 파일 무결성 검증 실패 (SHA-256 불일치)"))
+            }
+        }
+
+        onStatus(L("Extracting and verifying Liquor.app...", "Liquor.app 압축 해제 및 서명 검증 중..."))
+        let ex = sh("/usr/bin/ditto", ["-x", "-k", zipPath, dir], timeout: 120)
+        let stagedApp = "\(dir)/Liquor.app"
+        guard ex.ok, fm.isExecutableFile(atPath: "\(stagedApp)/Contents/MacOS/Liquor") else {
+            throw LiquorError(L("Failed to extract update archive.", "업데이트 압축 해제에 실패했습니다."))
+        }
+        _ = sh("/usr/bin/xattr", ["-cr", stagedApp], timeout: 30)
+        let sig = sh("/usr/bin/codesign", ["--verify", "--strict", stagedApp], timeout: 30)
+        guard sig.ok else {
+            throw LiquorError(L("Updated app signature verification failed.", "업데이트 앱 서명 검증에 실패했습니다."))
+        }
+        try? fm.removeItem(atPath: zipPath)
+        return stagedApp
+    }
+
+    /// Spawns a detached shell helper that waits for this PID to exit, swaps `targetApp` with `stagedApp`
+    /// (moving the old bundle to Trash), and relaunches Liquor.
+    static func launchSwapAndRestart(stagedApp: String, targetApp: String = Bundle.main.bundlePath) throws {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let scriptPath = "/tmp/liquor-update-\(pid).sh"
+        func sq(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        let backup = "\(targetApp).old-\(pid)"
+        let script = """
+        #!/bin/sh
+        PID=\(pid)
+        TARGET=\(sq(targetApp))
+        STAGED=\(sq(stagedApp))
+        BACKUP=\(sq(backup))
+        i=0
+        while kill -0 "$PID" 2>/dev/null && [ $i -lt 30 ]; do
+          sleep 0.5
+          i=$((i + 1))
+        done
+        if mv "$TARGET" "$BACKUP"; then
+          if mv "$STAGED" "$TARGET"; then
+            mv "$BACKUP" "$HOME/.Trash/Liquor-old-\(pid).app" 2>/dev/null || true
+            /usr/bin/xattr -cr "$TARGET" 2>/dev/null || true
+            /usr/bin/open -n "$TARGET"
+          else
+            mv "$BACKUP" "$TARGET" 2>/dev/null || true
+          fi
+        fi
+        rm -rf "$(dirname "$STAGED")" 2>/dev/null || true
+        rm -f "$0"
+        """
+        try script.write(toFile: scriptPath, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptPath)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = [scriptPath]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try p.run()
     }
 
     static func isD3DMetalInstalled(at dir: String = runtime) -> Bool {

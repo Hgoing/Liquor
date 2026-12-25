@@ -545,6 +545,24 @@ func selfTest() -> Never {
           && !EngineManager.isVersion("1.2.0", newerThan: "1.2.0"),
           "version: engine VERSION 파싱 및 semantic version 비교")
 
+    // In-app self-updater JSON & SHA256SUMS parsing
+    let relJSON = """
+    {"tag_name":"v1.4.0","html_url":"https://github.com/Hgoing/Liquor/releases/tag/v1.4.0","assets":[
+      {"name":"Liquor-1.4.0-macos-arm64.zip","browser_download_url":"https://example.com/Liquor-1.4.0-macos-arm64.zip"},
+      {"name":"SHA256SUMS.txt","browser_download_url":"https://example.com/SHA256SUMS.txt"}
+    ]}
+    """.data(using: .utf8)!
+    let parsedUpd = EngineManager.parseReleaseJSON(relJSON, currentVersion: "1.3.0")
+    let fakeHash = String(repeating: "a", count: 64)
+    let sumsText = "\(fakeHash)  Liquor-1.4.0-macos-arm64.zip\n"
+    check(parsedUpd?.latestVersion == "1.4.0"
+          && parsedUpd?.zipName == "Liquor-1.4.0-macos-arm64.zip"
+          && parsedUpd?.sumsURL == "https://example.com/SHA256SUMS.txt"
+          && EngineManager.parseReleaseJSON(relJSON, currentVersion: "1.4.0") == nil
+          && EngineManager.parseSHA256Sums(sumsText, filename: "Liquor-1.4.0-macos-arm64.zip") == fakeHash
+          && EngineManager.parseSHA256Sums(sumsText, filename: "other.zip") == nil,
+          "updater: GitHub Release JSON 및 SHA256SUMS.txt 파싱 검증")
+
     print(fails == 0 ? "selftest ok" : "selftest FAILED: \(fails)")
     exit(fails == 0 ? 0 : 1)
 }
