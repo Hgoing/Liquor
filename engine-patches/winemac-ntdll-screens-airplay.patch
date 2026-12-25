@@ -1,0 +1,545 @@
+diff --git a/cocoa_app.h b/cocoa_app.h
+index 0d57a92..94e674c 100644
+--- a/cocoa_app.h
++++ b/cocoa_app.h
+@@ -61,6 +61,9 @@
+ 
+ #define ERR(...) do { if (macdrv_err_on) LogError(__func__, __VA_ARGS__); } while (false)
+ 
++BOOL winpc_screen_share_enabled(void);
++BOOL winpc_avoid_display_capture(void);
++
+ 
+ enum {
+     WineApplicationEventWakeQuery,
+@@ -102,6 +105,8 @@ @interface WineApplicationController : NSObject <NSApplicationDelegate>
+     WineWindow* mouseCaptureWindow;
+     BOOL forceNextMouseMoveAbsolute;
+     double mouseMoveDeltaX, mouseMoveDeltaY;
++    CGPoint lastRemoteMousePoint;
++    BOOL hasLastRemoteMousePoint;
+     NSUInteger unmatchedMouseDowns;
+ 
+     NSTimeInterval lastScrollTime;
+diff --git a/cocoa_app.m b/cocoa_app.m
+index 034cbee..e30a647 100644
+--- a/cocoa_app.m
++++ b/cocoa_app.m
+@@ -57,6 +57,65 @@
+ 
+ int macdrv_err_on;
+ 
++static CFAbsoluteTime winpc_ss_cache_time = 0;
++static BOOL winpc_ss_cache_val = FALSE;
++
++static void winpc_screen_share_invalidate_cache(void)
++{
++    winpc_ss_cache_time = 0;
++}
++
++BOOL winpc_screen_share_enabled(void)
++{
++    const char *v = getenv("WINPC_SCREEN_SHARE");
++    return v && v[0] == '1';
++}
++
++BOOL winpc_avoid_display_capture(void)
++{
++    const char *v = getenv("WINPC_SCREEN_SHARE");
++    if (v && v[0] == '1') return TRUE;
++    if (v && v[0] == '0') return FALSE;
++
++    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
++    if (winpc_ss_cache_time > 0 && (now - winpc_ss_cache_time) < 2.0)
++        return winpc_ss_cache_val;
++
++    BOOL detected = FALSE;
++    BOOL canCache = FALSE;
++    if (CGDisplayIsInMirrorSet(CGMainDisplayID()))
++    {
++        detected = TRUE;
++        canCache = TRUE;
++    }
++    else if ([NSThread isMainThread])
++    {
++        canCache = TRUE;
++        for (NSScreen *screen in [NSScreen screens])
++        {
++            if ([screen respondsToSelector:@selector(localizedName)])
++            {
++                NSString *name = [[screen localizedName] lowercaseString];
++                if ([name containsString:@"airplay"] ||
++                    [name containsString:@"sidecar"] ||
++                    [name containsString:@"ipad"] ||
++                    [name containsString:@"screens"] ||
++                    [name containsString:@"virtual"])
++                {
++                    detected = TRUE;
++                    break;
++                }
++            }
++        }
++    }
++    if (canCache)
++    {
++        winpc_ss_cache_val = detected;
++        winpc_ss_cache_time = now;
++    }
++    return detected;
++}
++
+ 
+ #if !defined(MAC_OS_X_VERSION_10_12) || MAC_OS_X_VERSION_MAX_ALLOWED < MAC_OS_X_VERSION_10_12
+ @interface NSWindow (WineAutoTabbingExtensions)
+@@ -345,6 +404,18 @@ - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+                 }
+             }
+ 
++            /* WinPC: the bundle under winetemp is reused across runs and its Info.plist/InfoPlist.strings are
++             * rewritten each start; LaunchServices keeps the old record, so the Dock showed "<exe>.exe".
++             * Re-register once before the Dock tile appears so it reads the program's display name. */
++            {
++                static dispatch_once_t registered;
++                dispatch_once(&registered, ^{
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wdeprecated-declarations"
++                    LSRegisterURL((CFURLRef)[[NSBundle mainBundle] bundleURL], true);
++#pragma clang diagnostic pop
++                });
++            }
+             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+ 
+             if (activateIfTransformed)
+@@ -837,6 +908,8 @@ - (void) adjustWindowLevels
+ 
+     - (void) updateFullscreenWindows
+     {
++        if (winpc_avoid_display_capture())
++            return;
+         if (capture_displays_for_fullscreen && [NSApp isActive])
+         {
+             BOOL anyFullscreen = FALSE;
+@@ -950,6 +1023,11 @@ - (BOOL) setMode:(CGDisplayModeRef)mode forDisplay:(CGDirectDisplayID)displayID
+         NSNumber* displayIDKey = [NSNumber numberWithUnsignedInt:displayID];
+         CGDisplayModeRef originalMode;
+ 
++        /* Screen Sharing (Screens/VNC) & AirPlay mode: never capture displays or switch
++           physical/virtual display modes, which blanks VNC or disconnects AirPlay. */
++        if (winpc_avoid_display_capture())
++            return TRUE;
++
+         originalMode = (CGDisplayModeRef)originalDisplayModes[displayIDKey];
+ 
+         if (originalMode && [self mode:mode matchesMode:originalMode])
+@@ -1311,6 +1389,8 @@ - (BOOL) setCursorPosition:(CGPoint)pos
+             if (ret)
+             {
+                 lastSetCursorPositionTime = [[NSProcessInfo processInfo] systemUptime];
++                lastRemoteMousePoint = pos;
++                hasLastRemoteMousePoint = TRUE;
+ 
+                 CGAssociateMouseAndMouseCursorPosition(true);
+             }
+@@ -1491,6 +1571,10 @@ - (void) handleMouseMove:(NSEvent*)anEvent
+         if ([targetWindow isKindOfClass:[WineWindow class]])
+         {
+             CGPoint point = CGEventGetLocation([anEvent CGEvent]);
++            CGFloat rawDeltaX = [anEvent deltaX];
++            CGFloat rawDeltaY = [anEvent deltaY];
++            CGFloat effDeltaX = rawDeltaX;
++            CGFloat effDeltaY = rawDeltaY;
+             macdrv_event* event;
+             BOOL absolute;
+ 
+@@ -1504,7 +1588,21 @@ - (void) handleMouseMove:(NSEvent*)anEvent
+ 
+                 lastSetCursorPositionTime = 0;
+                 forceNextMouseMoveAbsolute = TRUE;
++                lastRemoteMousePoint = point;
++                hasLastRemoteMousePoint = TRUE;
++            }
++
++            /* Screens / VNC / macOS Screen Sharing injects synthetic pointer moves with
++               deltaX == 0, deltaY == 0. Synthesize relative deltas from absolute cursor
++               motion when hardware deltas are zero so 3D camera look works remotely. */
++            if (fabs(effDeltaX) < 0.0001 && fabs(effDeltaY) < 0.0001 &&
++                hasLastRemoteMousePoint && targetWindow == lastTargetWindow)
++            {
++                effDeltaX = point.x - lastRemoteMousePoint.x;
++                effDeltaY = point.y - lastRemoteMousePoint.y;
+             }
++            lastRemoteMousePoint = point;
++            hasLastRemoteMousePoint = TRUE;
+ 
+             if (forceNextMouseMoveAbsolute || targetWindow != lastTargetWindow)
+             {
+@@ -1521,8 +1619,8 @@ - (void) handleMouseMove:(NSEvent*)anEvent
+                 // union of the screen frames), then we figure the cursor would
+                 // have moved outside if it could but it was pinned.
+                 CGPoint computedPoint = point;
+-                CGFloat deltaX = [anEvent deltaX];
+-                CGFloat deltaY = [anEvent deltaY];
++                CGFloat deltaX = effDeltaX;
++                CGFloat deltaY = effDeltaY;
+ 
+                 if (deltaX > 0.001)
+                     computedPoint.x++;
+@@ -1577,8 +1675,8 @@ - (void) handleMouseMove:(NSEvent*)anEvent
+ 
+                 /* Add event delta to accumulated delta error */
+                 /* deltaY is already flipped */
+-                mouseMoveDeltaX += [anEvent deltaX];
+-                mouseMoveDeltaY += [anEvent deltaY];
++                mouseMoveDeltaX += effDeltaX;
++                mouseMoveDeltaY += effDeltaY;
+ 
+                 event = macdrv_create_event(MOUSE_MOVED_RELATIVE, targetWindow);
+                 event->mouse_moved.x = mouseMoveDeltaX * scale;
+@@ -2501,6 +2599,7 @@ - (void)applicationDidBecomeActive:(NSNotification *)notification
+ 
+     - (void)applicationDidChangeScreenParameters:(NSNotification *)notification
+     {
++        winpc_screen_share_invalidate_cache();
+         primaryScreenHeightValid = FALSE;
+         [self sendDisplaysChanged:FALSE];
+         [self adjustWindowLevels];
+@@ -2953,7 +3052,9 @@ int macdrv_using_input_method(void)
+     __block BOOL ret;
+ 
+     OnMainThread(^{
+-        ret = [[WineApplicationController sharedController] inputSourceIsInputMethod];
++        WineApplicationController *controller = [WineApplicationController sharedController];
++        /* WinPC: when a game clips/locks the cursor for gameplay, bypass IME so WASD/keys work in Korean mode. */
++        ret = !controller.clippingCursor && [controller inputSourceIsInputMethod];
+     });
+ 
+     return ret;
+diff --git a/cocoa_cursorclipping.m b/cocoa_cursorclipping.m
+index cfb7ff5..1090108 100644
+--- a/cocoa_cursorclipping.m
++++ b/cocoa_cursorclipping.m
+@@ -344,6 +344,13 @@ - (BOOL) startClippingCursor:(CGRect)rect
+     {
+         CGError err;
+ 
++        if (winpc_screen_share_enabled())
++        {
++            clippingCursor = TRUE;
++            cursorClipRect = rect;
++            return TRUE;
++        }
++
+         if (!cursorClippingEventTap && ![self installEventTap])
+             return FALSE;
+ 
+@@ -367,7 +374,8 @@ - (BOOL) stopClippingCursor
+ 
+         clippingCursor = FALSE;
+ 
+-        CGEventTapEnable(cursorClippingEventTap, FALSE);
++        if (cursorClippingEventTap)
++            CGEventTapEnable(cursorClippingEventTap, FALSE);
+         [warpRecords removeAllObjects];
+ 
+         return TRUE;
+@@ -480,6 +488,14 @@ - (BOOL) startClippingCursor:(CGRect)rect
+             return FALSE;
+         }
+ 
++        if (winpc_screen_share_enabled())
++        {
++            clippingWindowNumber = ownerWindow.windowNumber;
++            cursorClipRect = rect;
++            clippingCursor = TRUE;
++            return TRUE;
++        }
++
+         [ownerWindow setMouseConfinementRect:clipRectInWindowCoords];
+ 
+         clippingWindowNumber = ownerWindow.windowNumber;
+diff --git a/cocoa_window.h b/cocoa_window.h
+index 1d7b310..a8b19b5 100644
+--- a/cocoa_window.h
++++ b/cocoa_window.h
+@@ -33,6 +33,8 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
+     BOOL resizable;
+     BOOL maximized;
+     BOOL fullscreen;
++    BOOL pendingFullscreenRefit;
++    NSUInteger fullscreenRefitSeq;
+     BOOL pendingMinimize;
+     BOOL pendingOrderOut;
+     BOOL savedVisibleState;
+diff --git a/cocoa_window.m b/cocoa_window.m
+index c5fbaef..0b55df8 100644
+--- a/cocoa_window.m
++++ b/cocoa_window.m
+@@ -32,6 +32,31 @@
+ #include "macdrv_cocoa.h"
+ #import "cocoa_app.h"
+ #import "cocoa_event.h"
++
++/* WinPC: the Dock shows the program's current window title, like a Windows taskbar button
++ * (LaunchServices display name; the same private call Chromium uses for its helper apps). */
++static void winpc_dock_name(NSString* title)
++{
++    typedef CFTypeRef (*asn_fn)(void);
++    typedef OSStatus (*set_fn)(int, CFTypeRef, CFStringRef, CFTypeRef, CFDictionaryRef*);
++    static asn_fn get_asn;
++    static set_fn set_item;
++    static CFStringRef* key;
++    static dispatch_once_t once;
++    static NSString* last;
++
++    dispatch_once(&once, ^{
++        void* h = dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_LAZY);
++        if (!h) return;
++        get_asn = dlsym(h, "_LSGetCurrentApplicationASN");
++        set_item = dlsym(h, "_LSSetApplicationInformationItem");
++        key = dlsym(h, "_kLSDisplayNameKey");
++    });
++    if (![title length] || !get_asn || !set_item || !key || [title isEqualToString:last]) return;
++    [last release];
++    last = [title copy];
++    set_item(-2, get_asn(), *key, (CFStringRef)title, NULL);
++}
+ #import "cocoa_opengl.h"
+ 
+ #pragma GCC diagnostic ignored "-Wdeclaration-after-statement"
+@@ -775,8 +800,11 @@ - (void) viewDidUnhide
+         [self invalidateHasGLDescendant];
+     }
+ 
++    static volatile int winpc_marked_text_active = 0;
++
+     - (void) clearMarkedText
+     {
++        __atomic_store_n(&winpc_marked_text_active, 0, __ATOMIC_RELEASE);
+         [markedText deleteCharactersInRange:NSMakeRange(0, [markedText length])];
+         markedTextSelection = NSMakeRange(0, 0);
+         [[self inputContext] discardMarkedText];
+@@ -867,6 +895,7 @@ - (void) setMarkedText:(id)string selectedRange:(NSRange)selectedRange replaceme
+                 replacementRange = NSMakeRange(0, [markedText length]);
+ 
+             [markedText replaceCharactersInRange:replacementRange withString:string];
++            __atomic_store_n(&winpc_marked_text_active, [markedText length] > 0 ? 1 : 0, __ATOMIC_RELEASE);
+             markedTextSelection = selectedRange;
+             markedTextSelection.location += replacementRange.location;
+ 
+@@ -1040,6 +1069,9 @@ + (WineWindow*) createWindowWithFeatures:(const struct macdrv_window_features*)w
+ 
+         if (!window) return nil;
+ 
++        /* Ensure Screens/VNC and AirPlay can always capture Wine window content. */
++        [window setSharingType:NSWindowSharingReadOnly];
++
+         /* Standardize windows to eliminate differences between titled and
+            borderless windows and between NSWindow and NSPanel. */
+         [window setHidesOnDeactivate:NO];
+@@ -1082,7 +1114,7 @@ + (WineWindow*) createWindowWithFeatures:(const struct macdrv_window_features*)w
+         [window setInitialFirstResponder:contentView];
+ 
+         [nc addObserver:window
+-               selector:@selector(updateFullscreen)
++               selector:@selector(handleScreenParametersChanged)
+                    name:NSApplicationDidChangeScreenParametersNotification
+                  object:NSApp];
+         [window updateFullscreen];
+@@ -1261,7 +1293,7 @@ - (NSInteger) minimumLevelForActive:(BOOL)active
+         else
+             level = NSNormalWindowLevel;
+ 
+-        if (active)
++        if (active && !winpc_avoid_display_capture())
+         {
+             BOOL captured;
+ 
+@@ -1754,6 +1786,8 @@ - (void) orderBelow:(WineWindow*)prev orAbove:(WineWindow*)next activate:(BOOL)a
+             if ([NSApp isHidden])
+                 [NSApp unhide:nil];
+             wasVisible = [self isVisible];
++            if (!self.parentWindow)
++                winpc_dock_name([self title]);
+ 
+             if (activate)
+                 [controller tryToActivateIgnoringOtherApps:YES];
+@@ -1911,6 +1945,17 @@ - (void) doOrderOut
+         [controller adjustWindowLevels];
+         [NSApp removeWindowsItem:self];
+ 
++        /* WinPC: like a Windows taskbar button, the Dock icon goes away once the program has no window
++         * shown or minimized (Steam's splash, then only a tray). Checked a moment later so a program that
++         * hides one window and shows the next does not blink in the Dock. */
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
++            if ([NSApp activationPolicy] != NSApplicationActivationPolicyRegular) return;
++            for (NSWindow* w in [NSApp windows])
++                if ([w isKindOfClass:[WineWindow class]] && ([w isVisible] || [w isMiniaturized] || ((WineWindow*)w)->pendingMinimize))
++                    return;
++            [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
++        });
++
+         [queue discardEventsMatchingMask:event_mask_for_type(WINDOW_BROUGHT_FORWARD) |
+                                          event_mask_for_type(WINDOW_GOT_FOCUS) |
+                                          event_mask_for_type(WINDOW_LOST_FOCUS) |
+@@ -1920,6 +1965,67 @@ - (void) doOrderOut
+                                forWindow:self];
+     }
+ 
++    - (void) handleScreenParametersChanged
++    {
++        /* Automatically refit borderless fullscreen game windows when macOS switches
++           displays or resolutions (e.g. AirPlay / iPad 1180x820 <-> MacBook 1512x982)
++           instead of leaving them stuck in the top-left corner or overflowing off-screen. */
++        BOOL borderless = !([self styleMask] & (NSWindowStyleMaskTitled | NSWindowStyleMaskFullScreen));
++        if ((fullscreen || pendingFullscreenRefit) && borderless &&
++            !closing && [self isVisible] && ![self isMiniaturized] && !self.parentWindow)
++        {
++            pendingFullscreenRefit = YES;
++            NSUInteger seq = ++fullscreenRefitSeq;
++            [self retain];
++            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(150 * NSEC_PER_MSEC)),
++                           dispatch_get_main_queue(), ^{
++                if (seq == fullscreenRefitSeq)
++                {
++                    BOOL stillBorderless = !([self styleMask] & (NSWindowStyleMaskTitled | NSWindowStyleMaskFullScreen));
++                    if (!closing && stillBorderless && [self isVisible] && ![self isMiniaturized] && !self.parentWindow)
++                    {
++                        NSScreen* targetScreen = [self screen];
++                        if (!targetScreen) targetScreen = [NSScreen mainScreen];
++                        if (!targetScreen && [[NSScreen screens] count] > 0)
++                            targetScreen = [[NSScreen screens] objectAtIndex:0];
++                        if (targetScreen)
++                        {
++                            NSRect sf = [targetScreen frame];
++                            NSRect cur = self.wine_fractionalFrame;
++                            if (!NSIsEmptyRect(sf) &&
++                                (fabs(cur.size.width - sf.size.width) >= 2.0 ||
++                                 fabs(cur.size.height - sf.size.height) >= 2.0 ||
++                                 fabs(cur.origin.x - sf.origin.x) >= 2.0 ||
++                                 fabs(cur.origin.y - sf.origin.y) >= 2.0))
++                            {
++                                if ([self preventResizing])
++                                {
++                                    [self setContentMinSize:NSZeroSize];
++                                    [self setContentMaxSize:NSMakeSize(FLT_MAX, FLT_MAX)];
++                                }
++                                [self setFrameAndWineFrame:sf];
++                                if ([self preventResizing])
++                                {
++                                    [self setContentMinSize:sf.size];
++                                    [self setContentMaxSize:sf.size];
++                                }
++                                [queue discardEventsMatchingMask:event_mask_for_type(REASSERT_WINDOW_POSITION)
++                                                       forWindow:self];
++                                [self postWindowFrameChanged:sf fullscreen:YES resizing:FALSE skipSizeMove:TRUE];
++                            }
++                        }
++                    }
++                    pendingFullscreenRefit = NO;
++                    [self updateFullscreen];
++                    [[WineApplicationController sharedController] adjustWindowLevels];
++                }
++                [self release];
++            });
++            return;
++        }
++        [self updateFullscreen];
++    }
++
+     - (void) updateFullscreen
+     {
+         NSRect contentRect = [self contentRectForFrameRect:self.wine_fractionalFrame];
+@@ -3524,6 +3630,8 @@ void macdrv_set_cocoa_window_title(macdrv_window w, const unsigned short* title,
+         titleString = @"";
+     OnMainThreadAsync(^{
+         [window setTitle:titleString];
++        if ([window isVisible] && !window.parentWindow)
++            winpc_dock_name(titleString);
+         if ([window isOrderedIn] && ![window isExcludedFromWindowsMenu])
+             [NSApp changeWindowsItem:window title:titleString filename:NO];
+     });
+@@ -4141,6 +4249,7 @@ void macdrv_send_keydown_to_input_source(unsigned int flags, int repeat, int key
+ 
+ void macdrv_clear_ime_text(void)
+ {
++    __atomic_store_n(&winpc_marked_text_active, 0, __ATOMIC_RELEASE);
+     OnMainThreadAsync(^{
+         WineWindow* window = (WineWindow*)[NSApp keyWindow];
+         if (![window isKindOfClass:[WineWindow class]])
+@@ -4153,3 +4262,8 @@ void macdrv_clear_ime_text(void)
+             [[window contentView] clearMarkedText];
+     });
+ }
++
++int macdrv_has_marked_text(void)
++{
++    return __atomic_load_n(&winpc_marked_text_active, __ATOMIC_ACQUIRE);
++}
+diff --git a/keyboard.c b/keyboard.c
+index e406e3c..32b083b 100644
+--- a/keyboard.c
++++ b/keyboard.c
+@@ -1407,7 +1407,10 @@ UINT macdrv_ImeProcessKey(HIMC himc, UINT wparam, UINT lparam, const BYTE *key_s
+     TRACE("himc %p, scan %#x, vkey %#x, repeat %u, pressed %u\n",
+           himc, scan, vkey, repeat, pressed);
+ 
+-    if (!macdrv_using_input_method()) return 0;
++    {
++        const char *no_ime = getenv("WINPC_NO_IME");
++        if (no_ime && no_ime[0] == '1') return 0;
++    }
+ 
+     if (!pressed)
+     {
+@@ -1420,12 +1423,39 @@ UINT macdrv_ImeProcessKey(HIMC himc, UINT wparam, UINT lparam, const BYTE *key_s
+     switch (vkey)
+     {
+         case VK_SHIFT:
++        case VK_LSHIFT:
++        case VK_RSHIFT:
+         case VK_CONTROL:
++        case VK_LCONTROL:
++        case VK_RCONTROL:
+         case VK_CAPITAL:
+         case VK_MENU:
++        case VK_LMENU:
++        case VK_RMENU:
++        case VK_LWIN:
++        case VK_RWIN:
++        case VK_APPS:
+         return 0;
+     }
+ 
++    /* WinPC: never send Ctrl/Alt shortcuts (including Cmd->Ctrl) through macOS IME so
++       Ctrl+C/V/A/Z/F and Alt shortcuts work even when Korean input source is active. */
++    if ((key_state[VK_CONTROL] & 0x80) || (key_state[VK_MENU] & 0x80))
++        return 0;
++
++    /* WinPC: when not composing a syllable, navigation/control/function keys cannot start
++       Korean/CJK composition; let them pass straight to Windows instead of VK_PROCESSKEY. */
++    if (!macdrv_has_marked_text())
++    {
++        if (vkey == VK_ESCAPE || vkey == VK_TAB || vkey == VK_RETURN || vkey == VK_BACK ||
++            vkey == VK_SPACE || vkey == VK_PAUSE || vkey == VK_NUMLOCK || vkey == VK_SCROLL ||
++            (vkey >= VK_PRIOR && vkey <= VK_DELETE) ||
++            (vkey >= VK_F1 && vkey <= VK_F24))
++            return 0;
++    }
++
++    if (!macdrv_using_input_method()) return 0;
++
+     flags = thread_data->last_modifiers;
+     if (key_state[VK_SHIFT] & 0x80)
+         flags |= NX_SHIFTMASK;
+diff --git a/macdrv_cocoa.h b/macdrv_cocoa.h
+index 2277258..01665b6 100644
+--- a/macdrv_cocoa.h
++++ b/macdrv_cocoa.h
+@@ -635,6 +635,7 @@ extern void macdrv_get_input_source_info(CFDataRef* uchr,CGEventSourceKeyboardTy
+ extern void macdrv_set_status_item_tooltip(macdrv_status_item s, CFStringRef cftip);
+ 
+ extern void macdrv_clear_ime_text(void);
++extern int macdrv_has_marked_text(void);
+ 
+ /* CrossOver Hack #20512 */
+ extern int is_apple_silicon(void);

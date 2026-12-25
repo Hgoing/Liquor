@@ -26,7 +26,7 @@ Liquor treats each Wine prefix as an isolated **Windows PC** whose programs run 
 - **Instant APFS Snapshots**: Copy-on-write (`cp -c`) bottle snapshots in under a second with safe rollback before risky installs or runtime patches.
 - **Downloads-Only Isolation**: By default, each Windows PC only sees `C:` (its own drive) and `D:` (`~/Downloads`)—no `Z:` host filesystem exposure or unexpected Mac USB/DMG mounts.
 - **CJK & Korean Input Polish**: Built-in macOS Korean/Japanese font replacements, auto-CP932 locale detection for Japanese visual novels (without interfering with Korean-patched games), immediate IME composition caret tracking, Ctrl/Alt shortcut & 3D cursor-lock IME bypass, plus per-game **Game Keyboard Mode** (`no_ime=1`).
-- **Screens (VNC) & AirPlay Remote Gaming Mode**: Custom `winemac.drv` and `ntdll` patches (`WINPC_SCREEN_SHARE=1`) prevent exclusive display capture (`CGCaptureAllDisplays`) blackouts and AirPlay resolution-switch disconnects, enforce shareable macOS window capture (`NSWindowSharingReadOnly`), unlock VNC cursor confinement, and synthesize relative 3D camera mouse deltas from zero-delta remote pointer events—paired with an optional one-click **Virtual Desktop** (`1280×720` / `1600×900` / `1920×1080`) for fullscreen games.
+- **Screens (VNC) & AirPlay Remote Gaming Mode**: Custom `winemac.drv` and `ntdll` patches automatically detect AirPlay, Sidecar, iPad, and mirrored displays to prevent exclusive display capture (`CGCaptureAllDisplays`) blackouts and destructive resolution switches, automatically refit running borderless fullscreen games when switching displays or resolutions, enforce shareable macOS window capture (`NSWindowSharingReadOnly`), unlock VNC cursor confinement (`WINPC_SCREEN_SHARE=1`), and synthesize relative 3D camera mouse deltas from zero-delta remote pointer events—paired with an optional one-click **Virtual Desktop** (`1280×720` / `1600×900` / `1920×1080`).
 - **Modern Game Compatibility Defaults**: `ROSETTA_ADVERTISE_AVX=1` (AVX/AVX2/FMA on macOS 15+), `WINE_LARGE_ADDRESS_AWARE=1`, MSync, GStreamer H.264/YUV video playback, SDL2 single-input gamepad mode, Steam `.url` desktop shortcut & icon integration, and smart crash diagnostics (missing DLLs, codecs, CEF sandbox, Steam kernel anti-cheat detection).
 - **Optional Apple GPTK (`D3DMetal`) Import**: Liquor ships **100% open-source** with zero proprietary Apple binaries. Need DirectX 12? Download Apple's official Game Porting Toolkit `.dmg` from Apple Developer and import it in one click under **Graphics → Apple GPTK (D3DMetal)**.
 
@@ -41,7 +41,7 @@ brew install --cask --no-quarantine Hgoing/liquor/liquor
 ```
 
 ### Option 2: Prebuilt App (Direct Download)
-1. Download `Liquor-1.4.0-macos-arm64.zip` from the [Latest Release](https://github.com/Hgoing/Liquor/releases/latest).
+1. Download `Liquor-1.4.1-macos-arm64.zip` from the [Latest Release](https://github.com/Hgoing/Liquor/releases/latest).
 2. Unzip and move `Liquor.app` to `/Applications` (or `~/Applications`).
 3. If macOS Gatekeeper warns on an ad-hoc signed open-source build:
    ```sh
